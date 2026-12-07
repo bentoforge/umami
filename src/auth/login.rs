@@ -23,7 +23,6 @@ use crate::constants::{
 };
 use crate::users::User;
 use anyhow::Context;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use warp::Filter;
@@ -31,6 +30,7 @@ use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
 use warp::http::header::{CONTENT_TYPE, HeaderValue, SET_COOKIE};
 use warp::reply::Response;
+use wasabi::jiff::Timestamp;
 use wasabi::web::locale::accept_language as accept_language_filter;
 use wasabi::web::warp::{client_ip, into_rejection, with_body_as_json, with_cloneable};
 
@@ -430,7 +430,7 @@ async fn login(
     // brute-force cap. The per-account cap is keyed on the stable **user id** (not the username), and
     // therefore only applies to a real account; floods against unknown usernames are absorbed by the
     // per-IP cap. Everything is fail-open (a rate-limit-store outage never blocks login).
-    let now = Utc::now();
+    let now = Timestamp::now();
     let config = context.config.current().await?;
     // No token yet, so no stated preference to honour — but the request still says something.
     // `Accept-Language` is exactly right *here*, before we know who is knocking; once we do, their
@@ -736,7 +736,7 @@ async fn refresh(
             .is_some_and(|hash| verify_refresh_secret(&secret, hash))
         && session
             .prev_refresh_expires_at
-            .is_some_and(|until| Utc::now() < until);
+            .is_some_and(|until| Timestamp::now() < until);
 
     // Reuse/theft detection: neither the current nor a still-valid previous secret matched — a stale
     // or stolen token was replayed. Revoke the session and reject.
@@ -760,7 +760,7 @@ async fn refresh(
         );
     }
 
-    if session.is_expired(Utc::now()) {
+    if session.is_expired(Timestamp::now()) {
         context.sessions.delete_session(&session_id).await?;
         bail_i18n!(
             StatusCode::UNAUTHORIZED,

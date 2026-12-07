@@ -47,10 +47,10 @@ pub mod service;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use wasabi::client_bail;
+use wasabi::jiff::Timestamp;
 
 /// Bytes of entropy in a management secret — the same order as a refresh secret.
 const SECRET_BYTES: usize = 32;
@@ -82,8 +82,12 @@ pub struct ExternalRecipient {
     #[serde(default)]
     pub confirmed: bool,
     /// When the confirmation completed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirmed_at: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::time::rfc3339_option"
+    )]
+    pub confirmed_at: Option<Timestamp>,
     /// The management secret, **encrypted** with the deployment's secret box. See the module docs
     /// for why it is not a hash.
     pub manage_secret: String,
@@ -91,9 +95,11 @@ pub struct ExternalRecipient {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
     /// RFC 3339 creation timestamp.
-    pub created: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
     /// RFC 3339 timestamp of the last change.
-    pub last_updated: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub last_updated: Timestamp,
 }
 
 /// A recipient as the API shows it: everything but the secret.
@@ -107,15 +113,21 @@ pub struct RecipientView {
     pub locale: String,
     pub choices: BTreeMap<String, String>,
     pub confirmed: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub confirmed_at: Option<DateTime<Utc>>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        with = "crate::time::rfc3339_option"
+    )]
+    pub confirmed_at: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
     /// The creator's display name, resolved by the listing for the screen that shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by_name: Option<String>,
-    pub created: DateTime<Utc>,
-    pub last_updated: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
+    #[serde(with = "crate::time::rfc3339")]
+    pub last_updated: Timestamp,
 }
 
 impl From<&ExternalRecipient> for RecipientView {
@@ -228,8 +240,8 @@ mod tests {
             confirmed_at: None,
             manage_secret: "encrypted".to_owned(),
             created_by: None,
-            created: Utc::now(),
-            last_updated: Utc::now(),
+            created: Timestamp::now(),
+            last_updated: Timestamp::now(),
         };
         let json = serde_json::to_string(&RecipientView::from(&recipient)).unwrap();
         assert!(!json.contains("encrypted"));

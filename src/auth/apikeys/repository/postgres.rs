@@ -8,8 +8,8 @@ use super::{ApiKey, ApiKeyRepository, ApiKeyStatus, NewApiKey};
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{SecondsFormat, Utc};
 use std::sync::LazyLock;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Record, Table, fetch};
 use wasabi::record;
@@ -75,7 +75,7 @@ impl ApiKeyRepository for PostgresApiKeyRepository {
             access_ttl_secs: new_key.access_ttl_secs,
             expires_at: new_key.expires_at,
             last_used_at: None,
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
         // The id is the primary key, so an id collision fails instead of clobbering a key.
         let client = self.database.client().await?;
@@ -139,7 +139,7 @@ impl ApiKeyRepository for PostgresApiKeyRepository {
 
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn touch_last_used(&self, key_id: &str) -> anyhow::Result<()> {
-        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        let now = crate::time::millis(Timestamp::now());
         let client = self.database.client().await?;
         let updated = client
             .execute(

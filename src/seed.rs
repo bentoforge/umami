@@ -15,11 +15,11 @@ use crate::limits::repository::{CasOutcome, LimitRepository};
 use crate::tenants::repository::TenantRepository;
 use anyhow::{Context, bail};
 use aws_sdk_dynamodb::types::AttributeValue;
-use chrono::{DateTime, Months, Utc};
 use std::collections::HashMap;
 use std::sync::Arc;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 
 /// Logical table + key names, mirroring the private consts in [`crate::limits::repository::dynamodb`] — a dev
 /// tool may duplicate them.
@@ -153,8 +153,8 @@ pub async fn rollover_limits(
     let live_monthly = state.monthly_remaining;
 
     // Backdate the stored period to last month so the rollover fires on the current counters as-is.
-    let now = Utc::now();
-    let last_month = accounting::year_month(now.checked_sub_months(Months::new(1)).unwrap_or(now));
+    let now = Timestamp::now();
+    let last_month = accounting::year_month(months_before(now, 1));
     state.period_year_month = last_month.clone();
 
     // The seeded data may already hold a history row for the month we are about to close; the
@@ -359,7 +359,7 @@ impl Seeder {
     }
 
     /// One booking, drawn across the cascade, forced to `track` so an overspend is visibly recorded.
-    async fn consume(&mut self, amount: i64, when: DateTime<Utc>) -> anyhow::Result<()> {
+    async fn consume(&mut self, amount: i64, when: Timestamp) -> anyhow::Result<()> {
         let outcome = accounting::apply_consume(
             self.state.clone(),
             &self.tenant_id,
@@ -375,7 +375,7 @@ impl Seeder {
     }
 
     /// A top-up of the persistent balance (retires any overrun first).
-    async fn topup(&mut self, amount: i64, when: DateTime<Utc>) -> anyhow::Result<()> {
+    async fn topup(&mut self, amount: i64, when: Timestamp) -> anyhow::Result<()> {
         let outcome = accounting::apply_topup(
             self.state.clone(),
             &self.tenant_id,
@@ -391,7 +391,7 @@ impl Seeder {
     }
 
     /// Records one gauge value. Set in a new month, it closes the previous gauge month into history.
-    async fn gauge(&mut self, value: i64, when: DateTime<Utc>) -> anyhow::Result<()> {
+    async fn gauge(&mut self, value: i64, when: Timestamp) -> anyhow::Result<()> {
         let outcome = accounting::set_gauge(
             self.state.clone(),
             &self.tenant_id,
@@ -406,8 +406,8 @@ impl Seeder {
     /// Four months of gauge readings ending on the current one, so each earlier month closes into a
     /// history row (value + bound) and the live value stands at the last.
     async fn gauge_timeline(&mut self) -> anyhow::Result<()> {
-        let now = Utc::now();
-        let month_ago = |n: u32| now.checked_sub_months(Months::new(n)).unwrap_or(now);
+        let now = Timestamp::now();
+        let month_ago = |n: i32| months_before(now, n);
         self.gauge(40, month_ago(3)).await?;
         self.gauge(44, month_ago(2)).await?;
         self.gauge(47, month_ago(1)).await?;
@@ -418,8 +418,8 @@ impl Seeder {
     /// Four months of activity ending in a live overrun. Each new month's first booking rolls the
     /// previous one shut, so history rows appear without any explicit rollover call.
     async fn full_timeline(&mut self) -> anyhow::Result<()> {
-        let now = Utc::now();
-        let month_ago = |n: u32| now.checked_sub_months(Months::new(n)).unwrap_or(now);
+        let now = Timestamp::now();
+        let month_ago = |n: i32| months_before(now, n);
 
         // Three months back: modest usage that forfeits most of the budget.
         let m3 = month_ago(3);
@@ -443,7 +443,7 @@ impl Seeder {
 
     /// A burst in `now`'s month that ends exhausted and overrun, so the live view shows the amber
     /// overrun line and the ledger gains a handful of entries.
-    async fn current_month_burst(&mut self, now: DateTime<Utc>) -> anyhow::Result<()> {
+    async fn current_month_burst(&mut self, now: Timestamp) -> anyhow::Result<()> {
         self.consume(40_000, now).await?;
         self.consume(55_000, now).await?;
         self.topup(10_000, now).await?;
@@ -451,4 +451,12 @@ impl Seeder {
         self.consume(60_000, now).await?;
         Ok(())
     }
+}
+
+/// `now` moved back `months` calendar months in UTC (clamping the day to the shorter month), or
+/// `now` itself if that falls outside the supported range.
+fn months_before(now: Timestamp, months: i32) -> Timestamp {
+    crate::time::utc(now)
+        .checked_sub(wasabi::jiff::Span::new().months(months))
+        .map_or(now, |then| then.timestamp())
 }

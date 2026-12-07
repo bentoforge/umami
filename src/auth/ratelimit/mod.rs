@@ -23,7 +23,6 @@
 pub mod repository;
 pub mod service;
 
-use chrono::{DateTime, Utc};
 use lru::LruCache;
 use repository::{BlockRecord, RateLimitRepository};
 use std::env;
@@ -32,6 +31,7 @@ use std::sync::{Arc, Mutex};
 use warp::http::StatusCode;
 use warp::http::header::{CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use warp::reply::Response;
+use wasabi::jiff::Timestamp;
 
 use crate::constants::DEFAULT_RATELIMIT_CACHE_CAP;
 
@@ -178,13 +178,13 @@ impl RateLimiter {
         policy_name: &str,
         policy: &Policy,
         subject: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Decision {
         if policy.disabled() {
             return Decision::Allow;
         }
         let block_id = block_id(policy_name, subject);
-        let now_epoch = now.timestamp();
+        let now_epoch = now.as_second();
 
         // 1. Known-block short-circuit: no store traffic while a subject is blocked.
         if let Some(decision) = self.cached_block_decision(&block_id, now_epoch) {
@@ -235,13 +235,13 @@ impl RateLimiter {
         policy_name: &str,
         policy: &Policy,
         subject: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Decision {
         if policy.disabled() {
             return Decision::Allow;
         }
         let block_id = block_id(policy_name, subject);
-        let now_epoch = now.timestamp();
+        let now_epoch = now.as_second();
 
         if let Some(decision) = self.cached_block_decision(&block_id, now_epoch) {
             return decision;
@@ -258,12 +258,12 @@ impl RateLimiter {
         policy_name: &str,
         policy: &Policy,
         subject: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Decision {
         if policy.disabled() {
             return Decision::Allow;
         }
-        let now_epoch = now.timestamp();
+        let now_epoch = now.as_second();
         let counter_id = failure_counter_id(policy_name, subject);
         // A rolling counter: each failure refreshes the TTL, so a quiet period auto-resets it.
         let counter_ttl = now_epoch + policy.window_secs + TTL_GRACE_SECS;
@@ -317,13 +317,13 @@ impl RateLimiter {
         policy_name: &str,
         policy: &Policy,
         subject: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> anyhow::Result<SubjectState> {
         let mut state = SubjectState::empty(policy_name, subject, policy);
         if policy.disabled() {
             return Ok(state);
         }
-        let now_epoch = now.timestamp();
+        let now_epoch = now.as_second();
         let bucket = now_epoch.div_euclid(policy.window_secs);
         let counter_id = counter_id(policy_name, subject, bucket);
         let block_id = block_id(policy_name, subject);
@@ -351,13 +351,13 @@ impl RateLimiter {
         policy_name: &str,
         policy: &Policy,
         subject: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> anyhow::Result<SubjectState> {
         let mut state = SubjectState::empty(policy_name, subject, policy);
         if policy.disabled() {
             return Ok(state);
         }
-        let now_epoch = now.timestamp();
+        let now_epoch = now.as_second();
         let counter_id = failure_counter_id(policy_name, subject);
         let block_id = block_id(policy_name, subject);
 
@@ -528,8 +528,8 @@ mod tests {
         RateLimiter::new(Arc::new(repo), 128)
     }
 
-    fn now() -> DateTime<Utc> {
-        DateTime::from_timestamp(1_700_000_000, 0).unwrap()
+    fn now() -> Timestamp {
+        crate::time::from_epoch(1_700_000_000).unwrap()
     }
 
     #[tokio::test]
@@ -565,7 +565,7 @@ mod tests {
         let policy = Policy::new(3, 60, 300);
         let now = now();
         // A fresh window (count == 1) triggers a block read; a still-valid block short-circuits.
-        let until = now.timestamp() + 120;
+        let until = now.as_second() + 120;
         let mut repo = MockRateLimitRepository::new();
         repo.expect_increment()
             .times(1)
@@ -659,7 +659,7 @@ mod tests {
     async fn is_blocked_consults_store_on_cache_miss() {
         let policy = Policy::new(5, 300, 900);
         let now = now();
-        let until = now.timestamp() + 600;
+        let until = now.as_second() + 600;
         let mut repo = MockRateLimitRepository::new();
         repo.expect_get_block()
             .times(1)
@@ -707,8 +707,8 @@ mod tests {
                     id == "b#perIp:login#1.2.3.4"
                         && policy_name == POLICY_PER_IP_LOGIN
                         && subject == "1.2.3.4"
-                        && *blocked_at == now.timestamp()
-                        && *blocked_until == now.timestamp() + 300
+                        && *blocked_at == now.as_second()
+                        && *blocked_until == now.as_second() + 300
                         && *ttl > *blocked_until
                 },
             )
@@ -724,7 +724,7 @@ mod tests {
     async fn inspecting_a_subject_never_counts_it() {
         let policy = Policy::new(60, 60, 300);
         let now = now();
-        let bucket = now.timestamp().div_euclid(60);
+        let bucket = now.as_second().div_euclid(60);
         let counter = format!("v#tokenExchange#key1#{bucket}");
 
         let mut repo = MockRateLimitRepository::new();
@@ -764,7 +764,7 @@ mod tests {
         let policy = Policy::new(5, 300, 900);
         let now = now();
 
-        let expired = now.timestamp() - 1;
+        let expired = now.as_second() - 1;
         let mut repo = MockRateLimitRepository::new();
         repo.expect_get_items().times(1).returning(move |_| {
             Box::pin(async move {
@@ -783,8 +783,8 @@ mod tests {
             .unwrap();
         assert_eq!(state.blocked_until, None);
 
-        let active = now.timestamp() + 120;
-        let ttl = now.timestamp() + 300 + TTL_GRACE_SECS;
+        let active = now.as_second() + 120;
+        let ttl = now.as_second() + 300 + TTL_GRACE_SECS;
         let mut repo = MockRateLimitRepository::new();
         repo.expect_get_items().times(1).returning(move |_| {
             Box::pin(async move {

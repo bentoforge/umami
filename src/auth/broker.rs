@@ -255,10 +255,11 @@ fn apply_user_locale_claim(
 mod tests {
     use super::*;
     use serde_json::Value;
+    use wasabi::jiff::Timestamp;
 
     /// A minimal user carrying just the locale under test.
     fn user_with_locale(locale: Option<&str>) -> crate::users::User {
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         crate::users::User {
             user_id: "u1".to_owned(),
             tenant_id: "t1".to_owned(),

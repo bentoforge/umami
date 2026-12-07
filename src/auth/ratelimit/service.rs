@@ -22,12 +22,12 @@ use crate::constants::{
     RATELIMIT_BLOCK_LIMIT, RATELIMIT_LOOKBACK_SECS, VIEW_RATELIMITS_PERMISSION,
 };
 use crate::users::repository::UserRepository;
-use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
 use serde::Serialize;
 use std::sync::Arc;
 use warp::Filter;
 use warp::filters::BoxedFilter;
 use wasabi::client_bail;
+use wasabi::jiff::Timestamp;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
 use wasabi::web::auth::{with_user, with_user_with_any_permission};
@@ -64,7 +64,7 @@ struct SubjectStateView {
 }
 
 impl SubjectStateView {
-    fn build(state: SubjectState, now: DateTime<Utc>) -> Self {
+    fn build(state: SubjectState, now: Timestamp) -> Self {
         SubjectStateView {
             policy: state.policy,
             count: state.count,
@@ -75,7 +75,7 @@ impl SubjectStateView {
             blocked_until: state.blocked_until.and_then(rfc3339),
             retry_after: state
                 .blocked_until
-                .map(|until| (until - now.timestamp()).max(0)),
+                .map(|until| (until - now.as_second()).max(0)),
         }
     }
 }
@@ -121,9 +121,7 @@ struct BlockListResponse {
 
 /// Formats an epoch as RFC3339, dropping a value the clock cannot represent.
 fn rfc3339(epoch: i64) -> Option<String> {
-    Utc.timestamp_opt(epoch, 0)
-        .single()
-        .map(|when| when.to_rfc3339_opts(SecondsFormat::Secs, true))
+    crate::time::from_epoch(epoch).map(crate::time::secs)
 }
 
 // ── Routes ──────────────────────────────────────────────────────────────────────
@@ -340,7 +338,7 @@ async fn login_state(
     let config = config.current().await?;
     let limits = &config.security.rate_limits.login;
     let policy = Policy::new(limits.max_failures, limits.window_secs, limits.block_secs);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let state = rate_limiter
         .inspect_failures(POLICY_LOGIN, &policy, user_id, now)
         .await?;
@@ -384,7 +382,7 @@ async fn key_state(
     let config = config.current().await?;
     let policy =
         effective_token_policy(&config.security.rate_limits.token_exchange, key_rate_limit);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let state = rate_limiter
         .inspect_volume(POLICY_TOKEN_EXCHANGE, &policy, key_id, now)
         .await?;
@@ -453,8 +451,8 @@ async fn user_pat_rate_limit(
 }
 
 async fn rate_limit_blocks(rate_limiter: Arc<RateLimiter>) -> anyhow::Result<BlockListResponse> {
-    let now = Utc::now();
-    let since = now.timestamp() - RATELIMIT_LOOKBACK_SECS;
+    let now = Timestamp::now();
+    let since = now.as_second() - RATELIMIT_LOOKBACK_SECS;
     let blocks = rate_limiter
         .recent_blocks(ALL_POLICIES, since, RATELIMIT_BLOCK_LIMIT)
         .await?;
@@ -470,8 +468,8 @@ async fn rate_limit_blocks(rate_limiter: Arc<RateLimiter>) -> anyhow::Result<Blo
 }
 
 /// Renders one stored block, dropping a row whose epochs the clock cannot represent.
-fn view(block: BlockRecord, now: DateTime<Utc>) -> Option<BlockView> {
-    let remaining = block.blocked_until - now.timestamp();
+fn view(block: BlockRecord, now: Timestamp) -> Option<BlockView> {
+    let remaining = block.blocked_until - now.as_second();
     Some(BlockView {
         policy: block.policy,
         subject: block.subject,
@@ -480,4 +478,18 @@ fn view(block: BlockRecord, now: DateTime<Utc>) -> Option<BlockView> {
         active: remaining > 0,
         retry_after: (remaining > 0).then_some(remaining),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rfc3339;
+
+    #[test]
+    fn block_epochs_render_as_whole_second_rfc3339() {
+        assert_eq!(
+            rfc3339(1_700_000_000).as_deref(),
+            Some("2023-11-14T22:13:20Z")
+        );
+        assert_eq!(rfc3339(0).as_deref(), Some("1970-01-01T00:00:00Z"));
+    }
 }

@@ -11,7 +11,8 @@
 
 use crate::config::{LimitSettings, OverrunPolicy};
 use crate::limits::{HistoryRow, LedgerEntry, LimitState, ledger_type};
-use chrono::{DateTime, Datelike, SecondsFormat, TimeZone, Utc};
+use wasabi::jiff::Timestamp;
+use wasabi::jiff::tz::TimeZone;
 
 /// Optional actor/context for a ledger entry — caller-provided, never validated against umami users.
 /// Three opaque ids, each length-capped at ingress; no names or free-text, so nothing
@@ -40,33 +41,33 @@ pub struct Outcome {
 }
 
 /// The calendar month a timestamp falls in, as `"YYYY-MM"` — the key the monthly counters bucket by.
-pub fn year_month(now: DateTime<Utc>) -> String {
-    format!("{:04}-{:02}", now.year(), now.month())
+pub fn year_month(now: Timestamp) -> String {
+    let day = crate::time::utc(now).date();
+    format!("{:04}-{:02}", day.year(), day.month())
 }
 
 /// Midnight UTC on the first of `now`'s month — the boundary a rollover ledger entry is stamped with.
 /// The close belongs to the month turn, not to whichever access happened to trigger it lazily, and
 /// stamping it there sorts it before every entry of the new month even when it is committed in the
 /// same transaction as one.
-fn month_start(now: DateTime<Utc>) -> DateTime<Utc> {
+fn month_start(now: Timestamp) -> Timestamp {
     // Always a single valid instant in UTC; `now` is only an unreachable fallback.
-    Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-        .single()
-        .unwrap_or(now)
+    crate::time::utc(now)
+        .date()
+        .first_of_month()
+        .to_zoned(TimeZone::UTC)
+        .map_or(now, |start| start.timestamp())
 }
 
 /// The calendar day a timestamp falls in, as `"YYYY-MM-DD"` — the key the daily throttle resets on.
-fn year_month_day(now: DateTime<Utc>) -> String {
-    format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day())
+fn year_month_day(now: Timestamp) -> String {
+    let day = crate::time::utc(now).date();
+    format!("{:04}-{:02}-{:02}", day.year(), day.month(), day.day())
 }
 
 /// Resets the daily throttle when the day has turned (or on first use), from the tenant's `daily`
 /// setting. A no-op when the limit has no daily throttle, so its counters stay dormant.
-fn refresh_daily(
-    mut state: LimitState,
-    settings: &LimitSettings,
-    now: DateTime<Utc>,
-) -> LimitState {
+fn refresh_daily(mut state: LimitState, settings: &LimitSettings, now: Timestamp) -> LimitState {
     let Some(daily) = settings.daily else {
         return state;
     };
@@ -94,7 +95,7 @@ pub fn rolled_over(
     code: &str,
     settings: &LimitSettings,
     policy: OverrunPolicy,
-    now: DateTime<Utc>,
+    now: Timestamp,
     rollover_entry_id: &str,
 ) -> (LimitState, Option<HistoryRow>, Option<LedgerEntry>) {
     let month = year_month(now);
@@ -192,7 +193,7 @@ fn ledger_base(
     before: &LimitState,
     after: &LimitState,
     id: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     entry_type: &str,
     amount: i64,
     actor: &Actor,
@@ -201,7 +202,7 @@ fn ledger_base(
         tenant_id: after.tenant_id.clone(),
         code: after.code.clone(),
         id: id.to_owned(),
-        timestamp: now.to_rfc3339_opts(SecondsFormat::Millis, true),
+        timestamp: crate::time::millis(now),
         entry_type: entry_type.to_owned(),
         amount,
         monthly_drawn: 0,
@@ -262,7 +263,7 @@ pub fn apply_consume(
     code: &str,
     settings: &LimitSettings,
     amount: i64,
-    now: DateTime<Utc>,
+    now: Timestamp,
     entry_id: &str,
     actor: &Actor,
     policy: OverrunPolicy,
@@ -353,7 +354,7 @@ pub fn apply_topup(
     code: &str,
     settings: &LimitSettings,
     amount: i64,
-    now: DateTime<Utc>,
+    now: Timestamp,
     entry_id: &str,
     actor: &Actor,
     policy: OverrunPolicy,
@@ -406,7 +407,7 @@ pub fn set_gauge(
     code: &str,
     value: i64,
     max: Option<i64>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Outcome {
     let month = year_month(now);
     let mut state = existing
@@ -461,7 +462,7 @@ pub fn apply_settings_change(
     tenant_id: &str,
     code: &str,
     settings: &LimitSettings,
-    now: DateTime<Utc>,
+    now: Timestamp,
     entry_id: &str,
     actor: &Actor,
     policy: OverrunPolicy,
@@ -565,8 +566,27 @@ pub fn apply_settings_change(
 mod tests {
     use super::*;
 
-    fn at(year: i32, month: u32, day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, 12, 0, 0).unwrap()
+    #[test]
+    fn period_keys_are_utc_calendar_based() {
+        let late = wasabi::jiff::civil::date(2026, 9, 30)
+            .at(23, 59, 59, 999_000_000)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
+        assert_eq!(year_month(late), "2026-09");
+        assert_eq!(year_month_day(late), "2026-09-30");
+        assert_eq!(
+            crate::time::millis(month_start(late)),
+            "2026-09-01T00:00:00.000Z"
+        );
+    }
+
+    fn at(year: i16, month: i8, day: i8) -> Timestamp {
+        wasabi::jiff::civil::date(year, month, day)
+            .at(12, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap()
+            .timestamp()
     }
 
     /// The ledger entry a booking produced (every test that inspects it produces one).
@@ -587,7 +607,7 @@ mod tests {
         existing: Option<LimitState>,
         settings: &LimitSettings,
         amount: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Outcome {
         apply_consume(
             existing,
@@ -648,7 +668,7 @@ mod tests {
         existing: Option<LimitState>,
         settings: &LimitSettings,
         amount: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
         policy: OverrunPolicy,
     ) -> Outcome {
         apply_consume(

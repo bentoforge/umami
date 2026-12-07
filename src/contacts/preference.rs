@@ -53,12 +53,10 @@ pub fn preference_for(current: Option<&str>, contacts: &[Contact]) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, TimeZone, Utc};
+    use wasabi::jiff::Timestamp;
 
-    fn at(secs: i64) -> DateTime<Utc> {
-        Utc.timestamp_opt(1_700_000_000 + secs, 0)
-            .single()
-            .unwrap_or_default()
+    fn at(secs: i64) -> Timestamp {
+        crate::time::from_epoch(1_700_000_000 + secs).unwrap()
     }
 
     fn contact(address: &str, verified: bool, created: i64) -> Contact {

@@ -5,9 +5,9 @@ use crate::auth::session::Session;
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{Duration, SecondsFormat, Utc};
 use std::sync::LazyLock;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::{self, Client, Column, ColumnType, Database, Index, Record, Table};
 use wasabi::record;
 
@@ -87,8 +87,8 @@ impl PostgresSessionRepository {
 }
 
 /// A timestamp as stored inside `data`, matching the DynamoDB backend's string form.
-fn text(time: chrono::DateTime<Utc>) -> String {
-    time.to_rfc3339_opts(SecondsFormat::Millis, true)
+fn text(time: Timestamp) -> String {
+    crate::time::millis(time)
 }
 
 #[async_trait]
@@ -99,8 +99,8 @@ impl SessionRepository for PostgresSessionRepository {
         err(level = "debug", Display)
     )]
     async fn create_session(&self, new_session: NewSession) -> anyhow::Result<Session> {
-        let now = Utc::now();
-        let expires_at = now + Duration::seconds(new_session.ttl_secs);
+        let now = Timestamp::now();
+        let expires_at = now + crate::time::seconds(new_session.ttl_secs);
 
         let session = Session {
             session_id: String::new(),
@@ -117,7 +117,7 @@ impl SessionRepository for PostgresSessionRepository {
             created: now,
             last_seen: now,
             expires_at,
-            ttl: expires_at.timestamp(),
+            ttl: expires_at.as_second(),
         };
 
         let client = self.database.client().await?;
@@ -180,9 +180,9 @@ impl SessionRepository for PostgresSessionRepository {
         new_refresh_hash: String,
         ttl_secs: i64,
     ) -> anyhow::Result<()> {
-        let now = Utc::now();
-        let expires_at = now + Duration::seconds(ttl_secs);
-        let grace_until = now + Duration::seconds(REFRESH_GRACE_SECS);
+        let now = Timestamp::now();
+        let expires_at = now + crate::time::seconds(ttl_secs);
+        let grace_until = now + crate::time::seconds(REFRESH_GRACE_SECS);
 
         // `data->'refreshHash'` on the right-hand side reads the pre-update row, so the outgoing
         // hash is snapshotted into `prevRefreshHash` in the same atomic statement — that is the
@@ -207,7 +207,7 @@ impl SessionRepository for PostgresSessionRepository {
                 &new_refresh_hash,
                 &text(now),
                 &text(expires_at),
-                &expires_at.timestamp(),
+                &expires_at.as_second(),
             ],
         )
         .await
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(rotated.prev_refresh_hash.as_deref(), Some("hash-0"));
         assert!(rotated.prev_refresh_expires_at.is_some());
         assert!(rotated.expires_at > loaded.expires_at);
-        assert_eq!(rotated.ttl, rotated.expires_at.timestamp());
+        assert_eq!(rotated.ttl, rotated.expires_at.as_second());
 
         repository
             .set_active_tenant(&session.session_id, "t2")

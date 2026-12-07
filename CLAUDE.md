@@ -185,7 +185,11 @@ reference: [docs/SEAMS.md](docs/SEAMS.md).
   on that split: a 401 whose refresh the server turns down is what ends a session, so an
   authorization verdict dressed as 401 signs people out over a button they may not press.
 - **IDs**: `wasabi::aws::dynamodb::generate_id()` (32-char) for all entity ids.
-- **Time**: `chrono` `DateTime<Utc>`, serialize RFC3339 (`to_rfc3339_opts(SecondsFormat::…, true)`).
+- **Time**: `jiff::Timestamp` via the `wasabi::jiff` re-export (never a direct `jiff` dependency, so
+  the type matches what the Postgres driver encodes). Format with the helpers in `src/time.rs`:
+  `time::millis` for explicit string attributes/columns, `#[serde(with = "crate::time::rfc3339")]`
+  (`rfc3339_option` + `default` for `Option`) on every serialized field — jiff's own serde would
+  change the stored and API shape.
 - **Tracing**: `#[tracing::instrument(level = "debug", skip(self|secrets), err(level = "debug",
   Display))]` on repo and handler fns. Pin `err` to `debug`: it defaults to `Level::ERROR` whatever
   the span's level is, which would report a caller's malformed request as loudly as a broken

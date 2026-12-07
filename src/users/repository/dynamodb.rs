@@ -14,12 +14,12 @@ use aws_sdk_dynamodb::types::{
     AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection,
     ProjectionType,
 };
-use chrono::{SecondsFormat, Utc};
 use futures_util::StreamExt;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, str, stream_all};
 use wasabi::client_bail;
+use wasabi::jiff::Timestamp;
 
 // ── Table names ────────────────────────────────────────────────────────────────
 
@@ -228,7 +228,7 @@ impl UserRepository for DynamoUserRepository {
 
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn put_user(&self, mut user: User) -> anyhow::Result<User> {
-        user.last_updated = Utc::now();
+        user.last_updated = Timestamp::now();
 
         let _ = self
             .client
@@ -252,10 +252,7 @@ impl UserRepository for DynamoUserRepository {
             .expression_attribute_names("#tokenVersion", FIELD_TOKEN_VERSION)
             .expression_attribute_names("#lastUpdated", FIELD_LAST_UPDATED)
             .expression_attribute_values(":one", AttributeValue::N("1".to_owned()))
-            .expression_attribute_values(
-                ":now",
-                str(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
+            .expression_attribute_values(":now", str(crate::time::millis(Timestamp::now())))
             .send()
             .await
             .context("Error bumping tokenVersion in 'users' table")?;
@@ -274,10 +271,7 @@ impl UserRepository for DynamoUserRepository {
             .expression_attribute_names("#userId", FIELD_USER_ID)
             .expression_attribute_names("#lastSeen", FIELD_LAST_SEEN)
             .expression_attribute_names("#lastActiveOrCreated", FIELD_LAST_ACTIVE_OR_CREATED)
-            .expression_attribute_values(
-                ":now",
-                str(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
+            .expression_attribute_values(":now", str(crate::time::millis(Timestamp::now())))
             .send()
             .await
             .context("Error updating lastSeen in 'users' table")?;
@@ -321,7 +315,7 @@ impl UserRepository for DynamoUserRepository {
         let guard = UserName {
             username: normalized_new,
             user_id: user_id.to_owned(),
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
         let reserved = self
             .client

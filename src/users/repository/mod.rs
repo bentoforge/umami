@@ -7,10 +7,10 @@ pub mod postgres;
 use crate::search::value_search_text;
 use crate::users::{User, normalize_name, normalize_username};
 use async_trait::async_trait;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use wasabi::aws::dynamodb::generate_id;
 use wasabi::client_bail;
+use wasabi::jiff::Timestamp;
 
 /// A `user-usernames` row: the uniqueness guard + username→user pointer.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -21,7 +21,8 @@ struct UserName {
     /// The user this username belongs to.
     user_id: String,
     /// RFC 3339 creation timestamp.
-    created: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
 }
 
 /// Parameters for creating a user.
@@ -113,7 +114,7 @@ fn new_user_records(new_user: NewUser) -> anyhow::Result<(User, UserName)> {
         client_bail!("A username is required");
     }
     let normalized = normalize_username(&username);
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     let user = User {
         locale: new_user

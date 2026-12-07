@@ -15,7 +15,7 @@ codegen-units = 1
 [dependencies]
 # Framework. Pinned to a released tag; local path kept for reference during dev.
 #wasabi = { path = "../wasabi", features = ["aws_dynamodb", "aws_s3", "aws_ses", "postgres"] }
-wasabi = { git = "https://github.com/bentoforge/wasabi", tag = "4.4.0", features = ["aws_dynamodb", "aws_s3", "aws_ses", "postgres"] }
+wasabi = { git = "https://github.com/bentoforge/wasabi", tag = "5.0.0", features = ["aws_dynamodb", "aws_s3", "aws_ses", "postgres"] }
 
 dotenvy = "0.15"
 tokio = { version = "1.48", features = ["full"] }
@@ -30,7 +30,6 @@ serde_json = { version = "1.0", features = ["arbitrary_precision"] }
 # that costs exactly one new leaf crate (memo-map; serde is already here), which is less than the
 # crates that only substitute `{key}`. An app's own layouts are the worker's business, not this.
 minijinja = "2"
-chrono = { version = "0.4", features = ["serde"] }
 # Exact decimals for money/limits (never f64). Matches the product services' setting.
 rust_decimal = { version = "1.37", features = ["serde-arbitrary-precision"] }
 anyhow = "1.0"
@@ -56,8 +55,8 @@ aws-sdk-sts = { version = "1", default-features = false, features = ["default-ht
 # ── auth core ─────────────────────────────────────────────────────────────────
 argon2 = "0.5"                 # password hashing (argon2id)
 # ES256 signing — features = ["aws_lc_rs"] to match wasabi-core's crypto backend.
-jsonwebtoken = { version = "10", default-features = false, features = ["aws_lc_rs"] }
-p256 = { version = "0.13", features = ["jwk", "pem"] }  # derive the public JWK for the JWKS endpoint
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+p256 = { version = "0.14", features = ["pem"] }  # PKCS#8 for the signing key; JWK members are encoded in src/auth/tokens.rs
 rand = "0.9"                   # refresh-secret generation
 sha2 = "0.10"                  # refresh-secret hashing
 hmac = "0.12"                  # API-key "Mode 2" HMAC proof-of-possession

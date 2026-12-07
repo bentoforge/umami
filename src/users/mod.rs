@@ -29,6 +29,7 @@ pub mod repository;
 pub mod service;
 
 use serde::{Deserialize, Serialize};
+use wasabi::jiff::Timestamp;
 
 /// How to address a user. Only the stable code is stored; the word (e.g. "Mr"/"Herr", "Ms"/"Frau")
 /// is looked up per locale in the message catalogue, like every other translated string.
@@ -116,26 +117,28 @@ pub struct User {
     #[serde(default)]
     pub custom_fields: std::collections::BTreeMap<String, serde_json::Value>,
     /// RFC 3339 creation timestamp.
-    pub created: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
     /// RFC 3339 timestamp of the last update to this record.
-    pub last_updated: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub last_updated: Timestamp,
     /// RFC 3339 timestamp of the user's last authentication (login or refresh). `None` until the
     /// user is first active — never a placeholder like the creation time.
-    #[serde(default)]
-    pub last_seen: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub last_seen: Option<Timestamp>,
     /// Range key of the per-tenant listing GSI: `last_seen` when present, else `created`. Initialised
     /// to `created` and bumped on every activity, so a `scan_index_forward(false)` query returns
     /// active users first and keeps inactive ones stably ordered by creation. Defaults to the epoch
     /// for records written before this field existed.
-    #[serde(default = "epoch")]
-    pub last_active_or_created: chrono::DateTime<chrono::Utc>,
+    #[serde(default = "epoch", with = "crate::time::rfc3339")]
+    pub last_active_or_created: Timestamp,
     /// RFC 3339 timestamp of the last admin password reset. Combined with `last_password_change`
     /// to flag a reset password the user has not changed yet.
-    #[serde(default)]
-    pub last_password_reset: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub last_password_reset: Option<Timestamp>,
     /// RFC 3339 timestamp of the last self-service password change.
-    #[serde(default)]
-    pub last_password_change: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub last_password_change: Option<Timestamp>,
     /// Denormalized "has at least one passkey" flag — set when a passkey is registered, so listing
     /// users needs no per-user credential lookup. (No passkey-removal path exists yet.)
     #[serde(default)]
@@ -170,8 +173,8 @@ pub struct User {
 }
 
 /// The Unix epoch — the `last_active_or_created` fallback for user records predating the field.
-fn epoch() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::UNIX_EPOCH
+fn epoch() -> Timestamp {
+    Timestamp::UNIX_EPOCH
 }
 
 /// Normalizes a username for lookup and uniqueness: trims surrounding whitespace and lowercases,

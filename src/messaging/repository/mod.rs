@@ -5,8 +5,8 @@ pub mod postgres;
 
 use crate::messaging::MessagingLink;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use wasabi::jiff::Timestamp;
 
 /// A stored per-user link code (`messaging-codes`).
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -99,8 +99,8 @@ pub trait MessagingRepository: Send + Sync {
 
 /// Whether an RFC3339 `created` timestamp is within `ttl_secs` of now (unparseable → expired).
 fn is_fresh(created: &str, ttl_secs: i64) -> bool {
-    match DateTime::parse_from_rfc3339(created) {
-        Ok(ts) => (Utc::now() - ts.with_timezone(&Utc)).num_seconds() < ttl_secs,
+    match created.parse::<Timestamp>() {
+        Ok(ts) => Timestamp::now().duration_since(ts).as_secs() < ttl_secs,
         Err(_) => false,
     }
 }
@@ -108,14 +108,12 @@ fn is_fresh(created: &str, ttl_secs: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::is_fresh;
-    use chrono::{Duration, SecondsFormat, Utc};
+    use wasabi::jiff::Timestamp;
 
     #[test]
     fn freshness_respects_ttl() {
-        let recent =
-            (Utc::now() - Duration::seconds(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
-        let old =
-            (Utc::now() - Duration::seconds(1200)).to_rfc3339_opts(SecondsFormat::Millis, true);
+        let recent = crate::time::millis(Timestamp::now() - crate::time::seconds(60));
+        let old = crate::time::millis(Timestamp::now() - crate::time::seconds(1200));
         assert!(is_fresh(&recent, 600));
         assert!(!is_fresh(&old, 600));
         assert!(!is_fresh("not-a-timestamp", 600));

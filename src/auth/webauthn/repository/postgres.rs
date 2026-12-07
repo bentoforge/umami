@@ -4,8 +4,8 @@ use super::{CeremonyRecord, CredentialRecord, StoredCeremony, WebauthnRepository
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
 use std::sync::LazyLock;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Table, fetch};
 use wasabi::record;
@@ -68,7 +68,7 @@ impl WebauthnRepository for PostgresWebauthnRepository {
             user_id: user_id.to_owned(),
             credential_id: credential_id.to_owned(),
             passkey,
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
         // An overwrite on purpose: re-registering updates the stored passkey (e.g. its counter).
         let client = self.database.client().await?;
@@ -107,12 +107,12 @@ impl WebauthnRepository for PostgresWebauthnRepository {
         state: String,
         ttl_secs: i64,
     ) -> anyhow::Result<()> {
-        let expires_at = Utc::now() + Duration::seconds(ttl_secs);
+        let expires_at = Timestamp::now() + crate::time::seconds(ttl_secs);
         let ceremony = CeremonyRecord {
             ceremony_id: ceremony_id.to_owned(),
             user_id: user_id.map(str::to_owned),
             state,
-            ttl: expires_at.timestamp(),
+            ttl: expires_at.as_second(),
         };
 
         let client = self.database.client().await?;
@@ -166,10 +166,10 @@ impl WebauthnRepository for PostgresWebauthnRepository {
         else {
             return Ok(None);
         };
-        let expires_at: DateTime<Utc> = row
+        let expires_at: Timestamp = row
             .try_get(COLUMN_EXPIRES_AT)
             .context("Ceremony row has no readable expiry")?;
-        if expires_at <= Utc::now() {
+        if expires_at <= Timestamp::now() {
             return Ok(None);
         }
         let ceremony: CeremonyRecord = from_row(&row)?;

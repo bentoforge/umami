@@ -94,12 +94,12 @@ mod tests {
     use super::super::{HomeContext, evaluate};
     use crate::contacts::Contact;
     use crate::users::User;
-    use chrono::Utc;
+    use wasabi::jiff::Timestamp;
 
     fn user() -> User {
         // A fully set-up account: named, with a passkey, on a self-chosen password — every task
         // quiet. Each test then removes exactly one thing.
-        let now = Utc::now();
+        let now = Timestamp::now();
         User {
             user_id: "u1".to_owned(),
             tenant_id: "t1".to_owned(),
@@ -137,8 +137,8 @@ mod tests {
             tenant_id: "t1".to_owned(),
             label: None,
             verified: true,
-            verified_at: Some(Utc::now()),
-            created: Utc::now(),
+            verified_at: Some(Timestamp::now()),
+            created: Timestamp::now(),
         }
     }
 
@@ -158,7 +158,7 @@ mod tests {
     fn a_generated_password_is_flagged_important() {
         let mut user = user();
         user.last_password_change = None;
-        user.last_password_reset = Some(Utc::now());
+        user.last_password_reset = Some(Timestamp::now());
         let tasks = evaluate(&HomeContext::new(&user, &[verified_email()]));
         let change = tasks.iter().find(|t| t.code == "change-password").unwrap();
         assert!(change.important);

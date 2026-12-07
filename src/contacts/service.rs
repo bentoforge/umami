@@ -20,13 +20,13 @@ use crate::contacts::repository::{ContactRepository, NewContact};
 use crate::contacts::{Contact, normalize_email};
 use crate::notify::{Notifier, OutboundMail};
 use crate::users::repository::UserRepository;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
 use warp::{Filter, Reply};
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
@@ -435,7 +435,7 @@ async fn start_verification(
     // party to hold accountable for how often a stranger hears from us.
     if let Decision::Block { retry_after } = deps
         .rate_limiter
-        .check(POLICY_MAIL_SEND, &policy, user_id, Utc::now())
+        .check(POLICY_MAIL_SEND, &policy, user_id, Timestamp::now())
         .await
     {
         audit_contact(

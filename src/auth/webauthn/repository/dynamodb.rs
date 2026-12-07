@@ -8,12 +8,12 @@ use super::{CeremonyRecord, CredentialRecord, StoredCeremony, WebauthnRepository
 use anyhow::Context;
 use async_trait::async_trait;
 use aws_sdk_dynamodb::types::{BillingMode, ReturnValue};
-use chrono::{Duration, Utc};
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{
     replicated_range_index, str_attribute, with_hash_index, with_range_index,
 };
 use wasabi::aws::dynamodb::{deserialize_entity, find_all, str};
+use wasabi::jiff::Timestamp;
 
 const TABLE_CREDENTIALS: &str = "webauthn-credentials";
 const TABLE_CEREMONIES: &str = "webauthn-ceremonies";
@@ -83,7 +83,7 @@ impl WebauthnRepository for DynamoWebauthnRepository {
             user_id: user_id.to_owned(),
             credential_id: credential_id.to_owned(),
             passkey,
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
         let _ = self
             .client
@@ -168,7 +168,7 @@ impl WebauthnRepository for DynamoWebauthnRepository {
             ceremony_id: ceremony_id.to_owned(),
             user_id: user_id.map(str::to_owned),
             state,
-            ttl: (Utc::now() + Duration::seconds(ttl_secs)).timestamp(),
+            ttl: (Timestamp::now() + crate::time::seconds(ttl_secs)).as_second(),
         };
         let _ = self
             .client

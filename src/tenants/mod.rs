@@ -8,10 +8,10 @@
 pub mod repository;
 pub mod service;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use wasabi::jiff::Timestamp;
 
 /// A tenant as stored in DynamoDB.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -39,19 +39,21 @@ pub struct Tenant {
     /// URL-friendly handle derived from the name (a display convenience; not enforced unique).
     pub slug: String,
     /// RFC 3339 creation timestamp.
-    pub created: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
     /// RFC 3339 timestamp of the last update.
-    pub last_updated: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub last_updated: Timestamp,
     /// RFC 3339 timestamp of the last token activity scoped to this tenant — bumped on a user-token
     /// refresh and on an api-key/PAT exchange. `None` until first activity.
-    #[serde(default)]
-    pub last_active: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub last_active: Option<Timestamp>,
     /// Range key of the listing GSI: `last_active` when present, else `created`. Initialised to
     /// `created` and bumped on every activity, so a `scan_index_forward(false)` query returns active
     /// tenants first and keeps inactive ones stably ordered by creation. Defaults to the epoch for
     /// records written before this field existed.
-    #[serde(default = "epoch")]
-    pub last_active_or_created: DateTime<Utc>,
+    #[serde(default = "epoch", with = "crate::time::rfc3339")]
+    pub last_active_or_created: Timestamp,
     /// User id that created this tenant (audit; not surfaced in the UI yet). `None` for the
     /// system/auto-init tenant.
     #[serde(default)]
@@ -63,8 +65,8 @@ pub struct Tenant {
 }
 
 /// The Unix epoch — the `last_active_or_created` fallback for records predating the field.
-fn epoch() -> DateTime<Utc> {
-    DateTime::UNIX_EPOCH
+fn epoch() -> Timestamp {
+    Timestamp::UNIX_EPOCH
 }
 
 /// Derives a URL-friendly slug from a display name: lowercase, non-alphanumerics collapsed to
@@ -92,6 +94,29 @@ pub fn slugify(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_timestamps_keep_their_shape() {
+        // Stored records carry fractions padded to 0/3/6/9 digits; a read-modify-write must put
+        // the very same strings back.
+        let stored = serde_json::json!({
+            "tenantId": "t1",
+            "version": 3,
+            "features": [],
+            "customFields": {},
+            "limits": {},
+            "name": "Acme",
+            "slug": "acme",
+            "created": "2025-01-05T10:00:00.120Z",
+            "lastUpdated": "2025-01-05T10:00:01Z",
+            "lastActive": "2025-01-05T10:00:02.123456Z",
+            "lastActiveOrCreated": "2025-01-05T10:00:02.123456Z",
+            "createdBy": null,
+            "lastChangedBy": null
+        });
+        let tenant: Tenant = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&tenant).unwrap(), stored);
+    }
 
     #[test]
     fn slugify_normalizes() {

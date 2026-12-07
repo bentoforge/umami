@@ -20,11 +20,11 @@ use aws_sdk_dynamodb::types::{
     AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection,
     ProjectionType,
 };
-use chrono::{SecondsFormat, Utc};
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_range_index};
 use wasabi::aws::dynamodb::{deserialize_entity, find_all, str};
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 
 /// The only table: email contacts, keyed `(userId, address)`.
@@ -110,7 +110,7 @@ impl ContactRepository for DynamoContactRepository {
             label: normalize_label(new_contact.label),
             verified: false,
             verified_at: None,
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
 
         // The composite key *is* the uniqueness constraint, so one conditional put both writes the
@@ -199,10 +199,7 @@ impl ContactRepository for DynamoContactRepository {
             .expression_attribute_names("#va", FIELD_VERIFIED_AT)
             .expression_attribute_names("#a", FIELD_ADDRESS)
             .expression_attribute_values(":true", AttributeValue::Bool(true))
-            .expression_attribute_values(
-                ":now",
-                str(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
+            .expression_attribute_values(":now", str(crate::time::millis(Timestamp::now())))
             .send()
             .await;
         match result {

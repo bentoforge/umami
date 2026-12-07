@@ -12,9 +12,9 @@ use crate::messaging::{MessagingLink, generate_code, link_key};
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, SecondsFormat, SubsecRound, Utc};
 use std::sync::LazyLock;
 use warp::http::StatusCode;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::{Client, Column, ColumnType, Database, Index, Record, Table, fetch};
 use wasabi::{record, status_bail};
@@ -121,14 +121,14 @@ impl PostgresMessagingRepository {
     ) -> anyhow::Result<String> {
         self.sweep_expired(client).await;
         for _ in 0..CODE_ATTEMPTS {
-            let now = Utc::now();
-            let expires_at = now + Duration::seconds(ttl_secs);
+            let now = Timestamp::now();
+            let expires_at = now + crate::time::seconds(ttl_secs);
             let entity = CodeEntity {
                 code: generate_code(),
                 user_id: user_id.to_owned(),
                 tenant_id: tenant_id.to_owned(),
-                created: now.to_rfc3339_opts(SecondsFormat::Millis, true),
-                ttl: expires_at.timestamp(),
+                created: crate::time::millis(now),
+                ttl: expires_at.as_second(),
             };
             let inserted = CODES
                 .insert_if_absent(
@@ -212,11 +212,11 @@ impl MessagingRepository for PostgresMessagingRepository {
         let Some(row) = row else {
             return Ok(None);
         };
-        let expires_at: DateTime<Utc> = row
+        let expires_at: Timestamp = row
             .try_get(COLUMN_EXPIRES_AT)
             .context("Row has no readable 'expires_at' column")?;
         let entity: CodeEntity = from_row(&row)?;
-        if expires_at > Utc::now() && is_fresh(&entity.created, ttl_secs) {
+        if expires_at > Timestamp::now() && is_fresh(&entity.created, ttl_secs) {
             Ok(Some(LinkSubject {
                 user_id: entity.user_id,
                 tenant_id: entity.tenant_id,
@@ -233,14 +233,14 @@ impl MessagingRepository for PostgresMessagingRepository {
         platform: &str,
         external_id: &str,
     ) -> anyhow::Result<Option<LinkSubject>> {
-        let created = Utc::now().trunc_subsecs(3);
+        let created = crate::time::trunc_millis(Timestamp::now());
         let link = MessagingLink {
             link_key: link_key(platform, external_id),
             user_id: subject.user_id.clone(),
             tenant_id: subject.tenant_id.clone(),
             platform: platform.to_owned(),
             external_id: external_id.to_owned(),
-            created: created.to_rfc3339_opts(SecondsFormat::Millis, true),
+            created: crate::time::millis(created),
         };
         let values = record! {
             COLUMN_LINK_KEY => link.link_key.as_str(),

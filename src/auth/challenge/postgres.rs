@@ -10,8 +10,8 @@ use super::{
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{Duration, Utc};
 use std::sync::LazyLock;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Table};
 use wasabi::record;
 
@@ -75,8 +75,8 @@ impl ChallengeRepository for PostgresChallengeRepository {
         ttl_secs: i64,
     ) -> anyhow::Result<String> {
         let secret = generate_secret();
-        let now = Utc::now();
-        let expires_at = now + Duration::seconds(ttl_secs);
+        let now = Timestamp::now();
+        let expires_at = now + crate::time::seconds(ttl_secs);
         let challenge = Challenge {
             secret_hash: hash_secret(&secret),
             subject_id: subject_id.to_owned(),
@@ -84,7 +84,7 @@ impl ChallengeRepository for PostgresChallengeRepository {
             purpose,
             address: address.to_owned(),
             created: now,
-            ttl: expires_at.timestamp(),
+            ttl: expires_at.as_second(),
         };
 
         // A plain insert rather than DynamoDB's overwriting put: a hash collision of two 256-bit
@@ -122,7 +122,7 @@ impl ChallengeRepository for PostgresChallengeRepository {
         // Expiry and purpose are judged on the deleted row, so a secret that was expired or
         // offered to the wrong ceremony is spent all the same — exactly as with DynamoDB, where a
         // legitimate holder still has the other link.
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         Ok(challenge.and_then(|challenge| {
             if redeemable(challenge.purpose, purpose, challenge.ttl, now) {
                 Some(Proven {
@@ -141,11 +141,10 @@ impl ChallengeRepository for PostgresChallengeRepository {
 mod tests {
     use super::*;
     use crate::storage::postgres::test::database;
-    use chrono::DateTime;
 
     /// The expiry instant of an epoch-seconds TTL, for planting rows directly.
-    fn expiry(ttl: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(ttl, 0).unwrap()
+    fn expiry(ttl: i64) -> Timestamp {
+        crate::time::from_epoch(ttl).unwrap()
     }
 
     #[tokio::test]
@@ -267,8 +266,8 @@ mod tests {
             tenant_id: "t1".to_owned(),
             purpose: Purpose::ResetPassword,
             address: "a@example.com".to_owned(),
-            created: Utc::now(),
-            ttl: Utc::now().timestamp() - 60,
+            created: Timestamp::now(),
+            ttl: Timestamp::now().as_second() - 60,
         };
         let client = database.client().await.unwrap();
         let _ = CHALLENGES

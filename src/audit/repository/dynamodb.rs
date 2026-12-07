@@ -12,12 +12,12 @@ use async_trait::async_trait;
 use aws_sdk_dynamodb::types::{
     BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection, ProjectionType,
 };
-use chrono::{Duration, SecondsFormat, Utc};
 use std::collections::HashMap;
 use std::env;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, generate_id, str};
+use wasabi::jiff::Timestamp;
 
 const TABLE_AUDIT: &str = "audit-log";
 const FIELD_ID: &str = "id";
@@ -150,16 +150,16 @@ fn gsi(
 impl AuditRepository for DynamoAuditRepository {
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn record(&self, entry: NewAuditEntry) -> anyhow::Result<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let audit = AuditEntry {
             id: generate_id(),
-            timestamp: now.to_rfc3339_opts(SecondsFormat::Millis, true),
+            timestamp: crate::time::millis(now),
             tenant: entry.tenant,
             user: entry.user,
             severity: entry.severity,
             message: entry.message,
             ip: entry.ip,
-            ttl: (now + Duration::days(self.retention_days)).timestamp(),
+            ttl: (now + crate::time::days(self.retention_days)).as_second(),
         };
         let _ = self
             .client

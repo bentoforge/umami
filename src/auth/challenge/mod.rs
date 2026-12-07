@@ -35,10 +35,10 @@ use crate::contacts::repository::ContactRepository;
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
+use wasabi::jiff::Timestamp;
 
 /// Bytes of entropy in a challenge secret. 32 bytes is the same order as the refresh secrets and far
 /// beyond guessing; the secret travels in a URL, so it is base64url-encoded.
@@ -76,7 +76,8 @@ struct Challenge {
     /// The address the secret was mailed to.
     address: String,
     /// RFC 3339 creation time (diagnostics; expiry is the TTL's job).
-    created: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
     /// Epoch-seconds DynamoDB TTL.
     ttl: i64,
 }

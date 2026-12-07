@@ -16,9 +16,9 @@ use super::{BlockRecord, RateLimitRepository, StoredItem};
 use crate::storage::postgres::ensure_table;
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Table};
 
 const TABLE_RATE_LIMITS: &str = "rate_limits";
@@ -100,8 +100,8 @@ impl PostgresRateLimitRepository {
 }
 
 /// An epoch-seconds TTL as the timestamp the `expires_at` column stores.
-fn expiry(ttl_epoch: i64) -> anyhow::Result<DateTime<Utc>> {
-    DateTime::from_timestamp(ttl_epoch, 0)
+fn expiry(ttl_epoch: i64) -> anyhow::Result<Timestamp> {
+    crate::time::from_epoch(ttl_epoch)
         .with_context(|| format!("TTL epoch {ttl_epoch} is out of range"))
 }
 
@@ -225,11 +225,11 @@ impl RateLimitRepository for PostgresRateLimitRepository {
             .map(|row| {
                 let id: String = row.try_get(COLUMN_ID)?;
                 let count: Option<i64> = row.try_get(COLUMN_COUNT)?;
-                let expires_at: DateTime<Utc> = row.try_get(COLUMN_EXPIRES_AT)?;
+                let expires_at: Timestamp = row.try_get(COLUMN_EXPIRES_AT)?;
                 let stored = StoredItem {
                     count: count.map(u64::try_from).transpose()?,
                     blocked_until: row.try_get(COLUMN_BLOCKED_UNTIL)?,
-                    expires_at: Some(expires_at.timestamp()),
+                    expires_at: Some(expires_at.as_second()),
                 };
                 Ok((id, stored))
             })
@@ -278,7 +278,7 @@ mod tests {
     use std::sync::Arc;
 
     fn in_one_hour() -> i64 {
-        Utc::now().timestamp() + 3600
+        Timestamp::now().as_second() + 3600
     }
 
     #[tokio::test]
@@ -301,7 +301,7 @@ mod tests {
         );
         assert_eq!(repository.get_block("b#ip#1.2.3.4").await.unwrap(), None);
 
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         repository
             .set_block("b#ip#1.2.3.4", "ip", "1.2.3.4", now, now + 300, now + 360)
             .await
@@ -383,7 +383,7 @@ mod tests {
         let repository = PostgresRateLimitRepository::with_database(&database)
             .await
             .unwrap();
-        let past = Utc::now().timestamp() - 10;
+        let past = Timestamp::now().as_second() - 10;
 
         assert_eq!(repository.increment("f#login#u1", past).await.unwrap(), 1);
         assert_eq!(repository.increment("f#login#u1", past).await.unwrap(), 1);

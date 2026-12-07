@@ -5,8 +5,8 @@ pub mod dynamodb;
 pub mod postgres;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use wasabi::jiff::Timestamp;
 
 /// Lifecycle state of an API key.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,11 +81,14 @@ pub struct ApiKey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_ttl_secs: Option<u64>,
     /// Optional expiry.
-    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub expires_at: Option<Timestamp>,
     /// Last successful exchange.
-    pub last_used_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub last_used_at: Option<Timestamp>,
     /// Creation timestamp.
-    pub created: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
 }
 
 /// Parameters for creating an API key.
@@ -106,7 +109,7 @@ pub struct NewApiKey {
     pub rate_limit: Option<KeyRateLimit>,
     /// Optional per-key token lifetime in seconds (`None` = the global `security.accessTtlSecs`).
     pub access_ttl_secs: Option<u64>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Persistence for API keys.

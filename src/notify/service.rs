@@ -1213,7 +1213,7 @@ mod tests {
     use crate::tenants::Tenant;
     use crate::tenants::repository::MockTenantRepository;
     use crate::users::repository::MockUserRepository;
-    use chrono::Utc;
+    use wasabi::jiff::Timestamp;
     use wasabi::web::error::ApiError;
 
     /// A type with a rhythm, to check a send against.
@@ -1394,7 +1394,7 @@ mod tests {
             ..rhythmic()
         };
         let firing = vec!["weekly".to_owned()];
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let mut recipient = ExternalRecipient {
             recipient_id: "r1".to_owned(),
             tenant_id: "t1".to_owned(),
@@ -1484,7 +1484,7 @@ mod tests {
     }
 
     fn a_user() -> User {
-        let now = Utc::now();
+        let now = Timestamp::now();
         User {
             user_id: "user-1".to_owned(),
             tenant_id: "tenant-1".to_owned(),
@@ -1516,7 +1516,7 @@ mod tests {
     }
 
     fn a_tenant() -> Tenant {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Tenant {
             tenant_id: "tenant-1".to_owned(),
             version: 1,
@@ -1559,7 +1559,7 @@ mod tests {
                 label: None,
                 verified: true,
                 verified_at: None,
-                created: Utc::now(),
+                created: Timestamp::now(),
             };
             Box::pin(async move { Ok(vec![contact]) })
         });

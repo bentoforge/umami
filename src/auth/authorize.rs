@@ -39,6 +39,7 @@ use warp::filters::BoxedFilter;
 use warp::http::Uri;
 use warp::http::status::StatusCode;
 use warp::reply::Reply;
+use wasabi::jiff::Timestamp;
 use wasabi::web::warp::with_cloneable;
 
 /// Query for `GET /auth/authorize`.
@@ -125,7 +126,7 @@ async fn has_live_session(context: &AuthContext, cookie_header: Option<&str>) ->
         return false;
     };
     match context.sessions.get_session(&session_id).await {
-        Ok(Some(session)) => !session.is_expired(chrono::Utc::now()),
+        Ok(Some(session)) => !session.is_expired(Timestamp::now()),
         Ok(None) => false,
         Err(err) => {
             tracing::warn!("authorize could not load session '{session_id}': {err:#}");

@@ -9,12 +9,12 @@ use aws_sdk_dynamodb::types::{
     AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection,
     ProjectionType,
 };
-use chrono::{SecondsFormat, Utc};
 use futures_util::StreamExt;
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, generate_id, str, stream_all};
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 
 /// Table storing tenants.
@@ -188,7 +188,7 @@ impl TenantRepository for DynamoTenantRepository {
         // concurrent writer that already bumped it makes this fail → 409, forcing a reload.
         let expected_version = tenant.version;
         tenant.version = expected_version + 1;
-        tenant.last_updated = Utc::now();
+        tenant.last_updated = Timestamp::now();
 
         let result = self
             .client
@@ -231,10 +231,7 @@ impl TenantRepository for DynamoTenantRepository {
             .expression_attribute_names("#tenantId", FIELD_TENANT_ID)
             .expression_attribute_names("#lastActive", FIELD_LAST_ACTIVE)
             .expression_attribute_names("#lastActiveOrCreated", FIELD_LAST_ACTIVE_OR_CREATED)
-            .expression_attribute_values(
-                ":now",
-                str(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
+            .expression_attribute_values(":now", str(crate::time::millis(Timestamp::now())))
             .send()
             .await
             .context("Error updating lastActive in 'tenants' table")?;
