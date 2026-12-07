@@ -85,7 +85,7 @@ fn environment() -> &'static Environment<'static> {
 /// Renders one template string.
 pub fn render(template: &str, context: &MailContext<'_>) -> anyhow::Result<String> {
     environment()
-        .render_str(template, context)
+        .render_str(template, minijinja::value::Serde(context))
         .with_context(|| "Failed to render a mail template".to_owned())
 }
 

@@ -25,7 +25,7 @@ pub const PLATFORMS: [&str; 2] = ["telegram", "whatsapp"];
 
 /// Generates a fresh link code from the unambiguous alphabet (CSPRNG-backed).
 pub fn generate_code() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut rng = rand::rng();
     (0..CODE_LEN)
         .map(|_| {

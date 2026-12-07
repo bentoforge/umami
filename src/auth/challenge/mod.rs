@@ -132,7 +132,7 @@ fn redeemable(stored: Purpose, expected: Purpose, ttl: i64, now: i64) -> bool {
 
 /// Generates a fresh URL-safe challenge secret.
 fn generate_secret() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut bytes = [0_u8; SECRET_BYTES];
     rand::rng().fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)

@@ -16,7 +16,7 @@ use crate::limits::accounting::{self, Actor, Outcome};
 use crate::limits::repository::{CasOutcome, LimitRepository};
 use crate::limits::{HistoryRow, LedgerEntry, LimitState};
 use crate::tenants::repository::TenantRepository;
-use rand::Rng;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;

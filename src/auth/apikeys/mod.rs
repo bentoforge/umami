@@ -37,7 +37,7 @@ use crate::users::repository::UserRepository;
 use anyhow::Context;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use repository::{ApiKey, ApiKeyRepository, ApiKeyStatus, KeyRateLimit, NewApiKey};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

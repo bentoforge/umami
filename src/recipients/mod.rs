@@ -151,7 +151,7 @@ impl From<&ExternalRecipient> for RecipientView {
 
 /// Generates a fresh URL-safe management secret.
 pub fn generate_secret() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut bytes = [0_u8; SECRET_BYTES];
     rand::rng().fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)

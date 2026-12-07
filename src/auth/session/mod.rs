@@ -10,7 +10,7 @@ pub mod repository;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -95,6 +95,15 @@ pub fn verify_refresh_secret(secret: &str, stored_hash: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_hash_is_base64url_sha256() {
+        // Stored hashes must keep verifying, so the encoding is pinned to a known vector.
+        assert_eq!(
+            hash_refresh_secret("abc"),
+            "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0"
+        );
+    }
 
     #[test]
     fn refresh_secret_roundtrips_and_rejects_tampering() {
