@@ -16,8 +16,7 @@ use crate::limits::accounting::{self, Actor, Outcome};
 use crate::limits::repository::{CasOutcome, LimitRepository};
 use crate::limits::{HistoryRow, LedgerEntry, LimitState};
 use crate::tenants::repository::TenantRepository;
-use chrono::Utc;
-use rand::Rng;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -26,6 +25,7 @@ use warp::Filter;
 use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
 use wasabi::web::auth::with_user_with_any_permission;
@@ -241,7 +241,7 @@ async fn list_limits(
     codes.extend(tenant.limits.keys().cloned());
 
     let shows_admin_notes = caller.has_any_permission(REQUIRE_MANAGE_LIMITS);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut entries = Vec::with_capacity(codes.len());
     for code in codes {
         let settings = tenant.limits.get(&code).cloned().unwrap_or_default();
@@ -326,7 +326,7 @@ async fn set_limit_settings(
         && !confirm
         && let Some(state) = limits.load_state(&tenant_id, &code).await?
     {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let (rolled, _, _) = accounting::rolled_over(
             Some(state.clone()),
             &tenant_id,
@@ -427,7 +427,7 @@ async fn reconcile_limit_state(
         return Ok(Vec::new());
     };
     let actor = settings_actor(caller);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let entry_id = generate_id();
 
     // Preview the reconcile once: when it changes nothing — the counters already match and no month
@@ -848,7 +848,7 @@ async fn check_limit(
         &code,
         &settings,
         policy,
-        Utc::now(),
+        Timestamp::now(),
         "",
     );
     // The daily throttle is an independent gate on top of the spendable buckets.
@@ -873,7 +873,7 @@ async fn consume_limit(
     let (settings, policy) = consumable_settings(&tenant_id, &code, &tenants, &config).await?;
     let amount = request.amount;
     let actor = request.actor.into_actor()?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let entry_id = generate_id();
     let (outcome, ()) = commit_state(&limits, &tenant_id, &code, |existing| {
         (
@@ -920,7 +920,7 @@ async fn topup_limit(
     let settings = tenant_limit_settings(&tenants, &tenant_id, &code).await?;
     let amount = request.amount;
     let actor = request.actor.into_actor()?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let entry_id = generate_id();
     let (outcome, ()) = commit_state(&limits, &tenant_id, &code, |existing| {
         (
@@ -951,7 +951,7 @@ async fn report_gauge(
     }
     let settings = tenant_limit_settings(&tenants, &tenant_id, &code).await?;
     let value = request.value;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let max = settings.max;
     // A gauge records no ledger entry, so it needs no actor/context — the request's actor fields are
     // ignored.
@@ -1242,7 +1242,6 @@ mod tests {
     use crate::config::{Config, LimitDef, LimitKind};
     use crate::tenants::repository::MockTenantRepository;
     use crate::tenants::{Tenant, slugify};
-    use chrono::Utc;
     use serde_json::json;
     use std::collections::BTreeMap;
     use wasabi::web::auth::{CLAIM_PERMISSIONS, CLAIM_SUB, CLAIM_TENANT};
@@ -1338,7 +1337,7 @@ mod tests {
     }
 
     fn tenant(id: &str) -> Tenant {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Tenant {
             tenant_id: id.to_owned(),
             version: 0,
@@ -1869,9 +1868,9 @@ mod tests {
     async fn check_refuses_when_the_daily_throttle_is_spent() {
         use crate::limits::repository::MockLimitRepository;
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         let month = accounting::year_month(now);
-        let today = now.format("%Y-%m-%d").to_string();
+        let today = crate::time::utc(now).strftime("%Y-%m-%d").to_string();
         let daily_settings = LimitSettings {
             monthly: Some(1000),
             extra_allowance: None,
@@ -1924,7 +1923,7 @@ mod tests {
     async fn a_settings_change_reconciles_the_live_state_and_warns() {
         use crate::limits::repository::MockLimitRepository;
 
-        let now = Utc::now();
+        let now = Timestamp::now();
         let month = accounting::year_month(now);
 
         let mut tenants = MockTenantRepository::new();
@@ -2001,7 +2000,7 @@ mod tests {
     async fn an_unchanged_settings_save_writes_nothing() {
         use crate::limits::repository::MockLimitRepository;
 
-        let month = accounting::year_month(Utc::now());
+        let month = accounting::year_month(Timestamp::now());
         let mut tenants = MockTenantRepository::new();
         tenants.expect_get_tenant().returning(|_| {
             Box::pin(async {
@@ -2065,7 +2064,7 @@ mod tests {
     async fn lowering_a_used_limit_asks_to_confirm_and_writes_nothing() {
         use crate::limits::repository::MockLimitRepository;
 
-        let month = accounting::year_month(Utc::now());
+        let month = accounting::year_month(Timestamp::now());
         // 900 of the 1000 monthly is already used this month.
         let mut seeded = LimitState::fresh(
             "t-1",
@@ -2120,7 +2119,7 @@ mod tests {
     async fn listing_limits_includes_the_projected_state() {
         use crate::limits::repository::MockLimitRepository;
 
-        let month = accounting::year_month(Utc::now());
+        let month = accounting::year_month(Timestamp::now());
         let mut tenants = MockTenantRepository::new();
         tenants
             .expect_get_tenant()

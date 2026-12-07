@@ -19,7 +19,6 @@ use crate::messaging::repository::MessagingRepository;
 use crate::tenants::repository::TenantRepository;
 use crate::users::repository::{NewUser, UserRepository};
 use crate::users::{DisplayNames, Salutation, User, normalize_name};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -29,6 +28,7 @@ use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::generate_id;
 use wasabi::client_bail;
+use wasabi::jiff::Timestamp;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
 use wasabi::web::auth::with_user_with_any_permission;
@@ -116,9 +116,12 @@ struct UserView {
     names: DisplayNames,
     locked: bool,
     custom_fields: BTreeMap<String, Value>,
-    created: DateTime<Utc>,
-    last_updated: DateTime<Utc>,
-    last_seen: Option<DateTime<Utc>>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
+    #[serde(with = "crate::time::rfc3339")]
+    last_updated: Timestamp,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    last_seen: Option<Timestamp>,
     /// User id that created / last changed this user (audit; not surfaced in the UI yet).
     created_by: Option<String>,
     last_changed_by: Option<String>,
@@ -844,7 +847,7 @@ async fn reset_password(
     user.token_version = user.token_version.saturating_add(1);
     // Mark this as an admin-set password the user has not changed yet (drives the "generated
     // password" flag in the admin list until the user changes it themselves).
-    user.last_password_reset = Some(Utc::now());
+    user.last_password_reset = Some(Timestamp::now());
     let _ = users.put_user(user.clone()).await?;
 
     record_best_effort(
@@ -893,9 +896,12 @@ struct AdminSessionView {
     user_agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ip: Option<String>,
-    created: DateTime<Utc>,
-    last_seen: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
+    #[serde(with = "crate::time::rfc3339")]
+    last_seen: Timestamp,
+    #[serde(with = "crate::time::rfc3339")]
+    expires_at: Timestamp,
     current: bool,
 }
 
@@ -1058,7 +1064,6 @@ mod tests {
     use crate::contacts::repository::MockContactRepository;
     use crate::messaging::repository::MockMessagingRepository;
     use crate::users::repository::MockUserRepository;
-    use chrono::Utc;
     use wasabi::web::auth::user::User as WasabiUser;
     use wasabi::web::auth::{CLAIM_SUB, CLAIM_TENANT};
 
@@ -1072,7 +1077,7 @@ mod tests {
 
     /// The user being deleted, in the admin's own tenant.
     fn a_user() -> User {
-        let now = Utc::now();
+        let now = Timestamp::now();
         User {
             user_id: "user-1".to_owned(),
             tenant_id: "tenant-1".to_owned(),

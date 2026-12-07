@@ -15,7 +15,7 @@ codegen-units = 1
 [dependencies]
 # Framework. Pinned to a released tag; local path kept for reference during dev.
 #wasabi = { path = "../wasabi", features = ["aws_dynamodb", "aws_s3", "aws_ses", "postgres"] }
-wasabi = { git = "https://github.com/bentoforge/wasabi", tag = "4.4.0", features = ["aws_dynamodb", "aws_s3", "aws_ses", "postgres"] }
+wasabi = { git = "https://github.com/bentoforge/wasabi", tag = "5.0.0", features = ["aws_dynamodb", "aws_s3", "aws_ses", "postgres"] }
 
 dotenvy = "0.15"
 tokio = { version = "1.48", features = ["full"] }
@@ -27,10 +27,10 @@ percent-encoding = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision"] }
 # Renders umami's *own* mails — the catalogue texts and the deployment's footer. A Jinja2 subset
-# that costs exactly one new leaf crate (memo-map; serde is already here), which is less than the
-# crates that only substitute `{key}`. An app's own layouts are the worker's business, not this.
-minijinja = "2"
-chrono = { version = "0.4", features = ["serde"] }
+# that adds no crate beyond serde (already here), which is less than the crates that only
+# substitute `{key}`. `serde` is opt-in since 3.0 and is what `value::Serde` needs to hand it the
+# mail context. An app's own layouts are the worker's business, not this.
+minijinja = { version = "3", features = ["serde"] }
 # Exact decimals for money/limits (never f64). Matches the product services' setting.
 rust_decimal = { version = "1.37", features = ["serde-arbitrary-precision"] }
 anyhow = "1.0"
@@ -54,20 +54,20 @@ aws-config = { version = "1.8", features = ["behavior-version-latest"] }
 aws-sdk-sts = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 
 # ── auth core ─────────────────────────────────────────────────────────────────
-argon2 = "0.5"                 # password hashing (argon2id)
+argon2 = "0.6"                 # password hashing (argon2id)
 # ES256 signing — features = ["aws_lc_rs"] to match wasabi-core's crypto backend.
-jsonwebtoken = { version = "10", default-features = false, features = ["aws_lc_rs"] }
-p256 = { version = "0.13", features = ["jwk", "pem"] }  # derive the public JWK for the JWKS endpoint
-rand = "0.9"                   # refresh-secret generation
-sha2 = "0.10"                  # refresh-secret hashing
-hmac = "0.12"                  # API-key "Mode 2" HMAC proof-of-possession
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+p256 = { version = "0.14", features = ["pem"] }  # PKCS#8 for the signing key; JWK members are encoded in src/auth/tokens.rs
+rand = "0.10"                  # refresh-secret generation
+sha2 = "0.11"                  # refresh-secret hashing
+hmac = "0.13"                  # API-key "Mode 2" HMAC proof-of-possession
 subtle = "2.6"                 # constant-time secret comparison
-lru = "0.18"                   # bounded per-node LRU cache of known rate-limit blocks
-base64 = "0.22"
+lru = "0.19"                   # bounded per-node LRU cache of known rate-limit blocks
+base64 = "0.23"
 cookie = "0.18"                # HttpOnly refresh cookie build/parse
 totp-rs = { version = "5", features = ["gen_secret", "otpauth"] }  # TOTP MFA
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }  # QR for TOTP enrolment (SVG only, no image deps)
-aes-gcm = "0.10"               # encrypt the TOTP secret at rest (AES-256-GCM)
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }  # QR for TOTP enrolment (SVG only, no image deps)
+aes-gcm = "0.11"               # encrypt the TOTP secret at rest (AES-256-GCM)
 # WebAuthn/FIDO2 (passkeys + hardware keys). The state-serialisation feature lets us persist the
 # short-lived ceremony state server-side (in a TTL'd table) between start and finish.
 # `conditional-ui` unlocks the discoverable-credential ceremony (passkey autofill).
@@ -78,7 +78,7 @@ webauthn-rs = { version = "0.5", features = [
 rust-i18n = "4.2.1"
 
 [dev-dependencies]
-mockall = "0.14"
+mockall = "0.15"
 # `warp::test` lives behind the "test" feature in warp 0.4.
 warp = { version = "0.4", features = ["test"] }
 # Software authenticator to drive WebAuthn ceremonies headlessly in tests.

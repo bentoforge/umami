@@ -15,11 +15,11 @@ use aws_sdk_dynamodb::types::{
     BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection, ProjectionType,
     ReturnValue,
 };
-use chrono::{Duration, SecondsFormat, Utc};
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, find_all, str};
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 
 const TABLE_CODES: &str = "messaging-codes";
@@ -99,13 +99,13 @@ impl DynamoMessagingRepository {
     ) -> anyhow::Result<String> {
         // Collisions in a 31^8 space are astronomically unlikely; retry a few times regardless.
         for _ in 0..5 {
-            let now = Utc::now();
+            let now = Timestamp::now();
             let entity = CodeEntity {
                 code: generate_code(),
                 user_id: user_id.to_owned(),
                 tenant_id: tenant_id.to_owned(),
-                created: now.to_rfc3339_opts(SecondsFormat::Millis, true),
-                ttl: (now + Duration::seconds(ttl_secs)).timestamp(),
+                created: crate::time::millis(now),
+                ttl: (now + crate::time::seconds(ttl_secs)).as_second(),
             };
             let result = self
                 .client
@@ -262,7 +262,7 @@ impl MessagingRepository for DynamoMessagingRepository {
             tenant_id: subject.tenant_id.clone(),
             platform: platform.to_owned(),
             external_id: external_id.to_owned(),
-            created: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            created: crate::time::millis(Timestamp::now()),
         };
 
         // A plain overwrite, and `AllOld` in the same call rather than a read before it: the read

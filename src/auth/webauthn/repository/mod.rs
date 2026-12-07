@@ -5,6 +5,7 @@ pub mod postgres;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use wasabi::jiff::Timestamp;
 
 /// A stored passkey credential.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -14,7 +15,8 @@ struct CredentialRecord {
     credential_id: String,
     /// Serialized `webauthn_rs::prelude::Passkey`.
     passkey: String,
-    created: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
 }
 
 /// A stored ceremony (register or authenticate) state.

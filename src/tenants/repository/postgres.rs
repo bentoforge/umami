@@ -6,10 +6,10 @@ use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_bigint, t
 use crate::tenants::Tenant;
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{SecondsFormat, Utc};
 use std::sync::LazyLock;
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::{self, Column, ColumnType, Database, Index, Record, Table, fetch};
 use wasabi::{record, status_bail};
@@ -108,7 +108,7 @@ impl TenantRepository for PostgresTenantRepository {
     async fn touch_last_active(&self, tenant_id: &str) -> anyhow::Result<()> {
         // Not a logical change: `version` and `lastUpdated` stay, only the activity stamp moves —
         // in the sort column and in the entity alike.
-        let now = Utc::now();
+        let now = Timestamp::now();
         let client = self.database.client().await?;
         let _ = client
             .execute(
@@ -117,11 +117,7 @@ impl TenantRepository for PostgresTenantRepository {
                      data = data || jsonb_build_object('lastActive', $3::text,
                                                        'lastActiveOrCreated', $3::text)
                  WHERE tenant_id = $1",
-                &[
-                    &tenant_id,
-                    &now,
-                    &now.to_rfc3339_opts(SecondsFormat::Millis, true),
-                ],
+                &[&tenant_id, &now, &crate::time::millis(now)],
             )
             .await
             .context("Error updating lastActive in 'tenants'")?;
@@ -180,7 +176,7 @@ impl TenantRepository for PostgresTenantRepository {
         // writer that bumped it first leaves nothing to match → 409, forcing a reload.
         let expected_version = to_bigint(tenant.version)?;
         tenant.version += 1;
-        tenant.last_updated = Utc::now();
+        tenant.last_updated = Timestamp::now();
 
         let client = self.database.client().await?;
         let updated = TENANTS

@@ -63,6 +63,7 @@ mod search;
 mod seed;
 mod storage;
 mod tenants;
+mod time;
 mod users;
 mod web_ui;
 

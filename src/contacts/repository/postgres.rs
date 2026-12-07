@@ -10,9 +10,9 @@ use crate::contacts::{Contact, normalize_label};
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{SecondsFormat, Utc};
 use std::sync::LazyLock;
 use warp::http::StatusCode;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Record, Table, fetch};
 use wasabi::{record, status_bail};
@@ -81,7 +81,7 @@ impl ContactRepository for PostgresContactRepository {
             label: normalize_label(new_contact.label),
             verified: false,
             verified_at: None,
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
 
         // The composite key is the uniqueness constraint, so one conditional insert both writes
@@ -137,7 +137,7 @@ impl ContactRepository for PostgresContactRepository {
 
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn mark_verified(&self, user_id: &str, address: &str) -> anyhow::Result<()> {
-        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        let now = crate::time::millis(Timestamp::now());
         let client = self.database.client().await?;
         let updated = client
             .execute(

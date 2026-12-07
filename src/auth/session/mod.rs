@@ -10,11 +10,11 @@ pub mod repository;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Utc};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use wasabi::jiff::Timestamp;
 
 /// Number of random bytes in a refresh secret (256 bits of entropy).
 const REFRESH_SECRET_BYTES: usize = 32;
@@ -38,8 +38,8 @@ pub struct Session {
     #[serde(default)]
     pub prev_refresh_hash: Option<String>,
     /// Deadline until which `prev_refresh_hash` is accepted. `None` = no grace window active.
-    #[serde(default)]
-    pub prev_refresh_expires_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    pub prev_refresh_expires_at: Option<Timestamp>,
     /// Snapshot of `user.tokenVersion` at issue; a global bump invalidates this session at refresh.
     pub token_version_at_issue: u32,
     /// Whether this session authenticated with a passkey — re-applied as `is:passkey`/`is:2fa` on
@@ -54,18 +54,21 @@ pub struct Session {
     /// Best-effort client IP captured at creation.
     pub ip: Option<String>,
     /// RFC 3339 creation timestamp.
-    pub created: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
     /// Updated on every successful refresh.
-    pub last_seen: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub last_seen: Timestamp,
     /// Absolute expiry; refresh past this fails.
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub expires_at: Timestamp,
     /// Epoch-seconds mirror of `expires_at` for the table's DynamoDB TTL.
     pub ttl: i64,
 }
 
 impl Session {
     /// Returns `true` if the session's absolute expiry has passed.
-    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_expired(&self, now: Timestamp) -> bool {
         now >= self.expires_at
     }
 }
@@ -92,6 +95,15 @@ pub fn verify_refresh_secret(secret: &str, stored_hash: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_hash_is_base64url_sha256() {
+        // Stored hashes must keep verifying, so the encoding is pinned to a known vector.
+        assert_eq!(
+            hash_refresh_secret("abc"),
+            "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0"
+        );
+    }
 
     #[test]
     fn refresh_secret_roundtrips_and_rejects_tampering() {

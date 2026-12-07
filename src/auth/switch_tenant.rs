@@ -31,6 +31,7 @@ use std::sync::Arc;
 use warp::Filter;
 use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
@@ -128,7 +129,7 @@ async fn switch_tenant(
             "auth.session_none"
         ),
     };
-    if session.is_expired(chrono::Utc::now()) {
+    if session.is_expired(Timestamp::now()) {
         bail_i18n!(
             StatusCode::UNAUTHORIZED,
             caller.locale(),

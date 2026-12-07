@@ -11,8 +11,8 @@ use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use crate::users::{User, normalize_username};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{SecondsFormat, Utc};
 use std::sync::LazyLock;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::tokio_postgres::types::ToSql;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Record, Table, fetch};
@@ -110,8 +110,8 @@ impl PostgresUserRepository {
 }
 
 /// Current time as stored inside `data`, matching the DynamoDB backend's string form.
-fn now_text(now: chrono::DateTime<Utc>) -> String {
-    now.to_rfc3339_opts(SecondsFormat::Millis, true)
+fn now_text(now: Timestamp) -> String {
+    crate::time::millis(now)
 }
 
 #[async_trait]
@@ -214,7 +214,7 @@ impl UserRepository for PostgresUserRepository {
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn put_user(&self, mut user: User) -> anyhow::Result<User> {
         // An unconditional overwrite, like the DynamoDB `PutItem` it mirrors.
-        user.last_updated = Utc::now();
+        user.last_updated = Timestamp::now();
         let client = self.database.client().await?;
         let _ = USERS
             .upsert(&client, Self::row(&user)?)
@@ -226,7 +226,7 @@ impl UserRepository for PostgresUserRepository {
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn bump_token_version(&self, user_id: &str) -> anyhow::Result<()> {
         // Incremented inside the database so concurrent bumps both count, as `ADD` does.
-        let now = now_text(Utc::now());
+        let now = now_text(Timestamp::now());
         self.update_user_data(
             user_id,
             "UPDATE users
@@ -242,7 +242,7 @@ impl UserRepository for PostgresUserRepository {
 
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn touch_last_seen(&self, user_id: &str) -> anyhow::Result<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let text = now_text(now);
         self.update_user_data(
             user_id,
@@ -285,7 +285,7 @@ impl UserRepository for PostgresUserRepository {
         let guard = UserName {
             username: normalized_new,
             user_id: user_id.to_owned(),
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
         // Reserve and release in one transaction, so a failure never leaves the user holding both
         // names or neither.

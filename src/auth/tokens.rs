@@ -12,10 +12,12 @@
 use crate::boot::seam::{self, Selection};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::Utc;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use p256::SecretKey;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
+use p256::{PublicKey, SecretKey};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -23,6 +25,7 @@ use std::env;
 use std::sync::Arc;
 use warp::Filter;
 use warp::filters::BoxedFilter;
+use wasabi::jiff::Timestamp;
 use wasabi::web::warp::{into_rejection, with_cloneable};
 
 /// A resolved set of signing keys: the active private key for signing plus the public JWKS
@@ -111,22 +114,7 @@ fn active_key_from_jwk(jwk: &str) -> anyhow::Result<(String, String)> {
         .context("UMAMI_SIGNING_KEY JWK must include a non-empty \"kid\"")?
         .to_owned();
 
-    // `elliptic_curve`'s JWK deserializer rejects **any** member outside
-    // kty/crv/x/y/d — including the `kid` this function requires, and the
-    // `alg`/`use` that every generator emits (`step crypto jwk create`, node's
-    // `export({format:"jwk"})`, jose). Hand it only the five it accepts and keep
-    // the metadata on the side. `build_key_set` does the mirror image when it
-    // publishes the public half.
-    let stripped = strip_to_ec_members(&value)?;
-
-    let secret_key = SecretKey::from_jwk_str(&stripped).map_err(|err| {
-        // The crate collapses every failure into an opaque "crypto error", which
-        // tells an operator nothing. Say what we handed it instead.
-        anyhow::anyhow!(
-            "UMAMI_SIGNING_KEY is not a valid private EC P-256 JWK ({err}). Checked members: \
-             kty/crv/x/y/d — kty must be \"EC\", crv \"P-256\", and x/y/d base64url of 32 bytes each."
-        )
-    })?;
+    let secret_key = secret_key_from_jwk(&value)?;
     let pem = secret_key
         .to_pkcs8_pem(LineEnding::LF)
         .context("Failed to re-encode the signing key")?
@@ -135,14 +123,15 @@ fn active_key_from_jwk(jwk: &str) -> anyhow::Result<(String, String)> {
     Ok((pem, kid))
 }
 
-/// Reduces a JWK object to exactly the five members `elliptic_curve` accepts.
+/// Decodes the private key of an EC P-256 JWK and checks that `x`/`y` are its public half.
 ///
-/// Missing members are named individually: the underlying parser reports nothing
-/// useful, and "which field is absent" is the whole diagnosis in practice.
-fn strip_to_ec_members(value: &Value) -> anyhow::Result<String> {
-    let mut out = serde_json::Map::new();
-    for member in ["kty", "crv", "x", "y", "d"] {
-        let found = value.get(member).and_then(Value::as_str).with_context(|| {
+/// Only kty/crv/x/y/d are read; the `kid` the caller requires and the `alg`/`use` that every
+/// generator emits (`step crypto jwk create`, node's `export({format:"jwk"})`, jose) pass through
+/// untouched. Missing members are named individually: "which field is absent" is the whole
+/// diagnosis in practice.
+fn secret_key_from_jwk(value: &Value) -> anyhow::Result<SecretKey> {
+    let member = |member: &str| -> anyhow::Result<&str> {
+        value.get(member).and_then(Value::as_str).with_context(|| {
             if member == "d" {
                 format!(
                     "UMAMI_SIGNING_KEY is missing \"{member}\" — this looks like a *public* \
@@ -151,10 +140,55 @@ fn strip_to_ec_members(value: &Value) -> anyhow::Result<String> {
             } else {
                 format!("UMAMI_SIGNING_KEY is missing \"{member}\"")
             }
-        })?;
-        let _ = out.insert(member.to_owned(), Value::from(found));
+        })
+    };
+    let (kty, crv, x, y, d) = (
+        member("kty")?,
+        member("crv")?,
+        member("x")?,
+        member("y")?,
+        member("d")?,
+    );
+
+    let invalid = || {
+        anyhow::anyhow!(
+            "UMAMI_SIGNING_KEY is not a valid private EC P-256 JWK. Checked members: \
+             kty/crv/x/y/d — kty must be \"EC\", crv \"P-256\", and x/y/d base64url of 32 bytes each."
+        )
+    };
+    if kty != "EC" || crv != "P-256" {
+        return Err(invalid());
     }
-    Ok(Value::Object(out).to_string())
+    let field = |text: &str| -> anyhow::Result<[u8; 32]> {
+        URL_SAFE_NO_PAD
+            .decode(text)
+            .ok()
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            .ok_or_else(invalid)
+    };
+    let (x, y, d) = (field(x)?, field(y)?, field(d)?);
+
+    let secret_key = SecretKey::from_slice(&d).map_err(|_| invalid())?;
+    let sec1: Vec<u8> = std::iter::once(0x04).chain(x).chain(y).collect();
+    let public_key = PublicKey::from_sec1_bytes(&sec1).map_err(|_| invalid())?;
+    if secret_key.public_key() != public_key {
+        anyhow::bail!("UMAMI_SIGNING_KEY: \"x\"/\"y\" are not the public half of \"d\"");
+    }
+    Ok(secret_key)
+}
+
+/// The public half of `secret_key` as the JWK members kty/crv/x/y.
+fn public_jwk(secret_key: &SecretKey) -> anyhow::Result<serde_json::Map<String, Value>> {
+    let point = secret_key.public_key().to_sec1_point(false);
+    let (Some(x), Some(y)) = (point.x(), point.y()) else {
+        anyhow::bail!("The signing key's public point has no affine coordinates");
+    };
+    let mut jwk = serde_json::Map::new();
+    let _ = jwk.insert("kty".to_owned(), Value::from("EC"));
+    let _ = jwk.insert("crv".to_owned(), Value::from("P-256"));
+    let _ = jwk.insert("x".to_owned(), Value::from(URL_SAFE_NO_PAD.encode(x)));
+    let _ = jwk.insert("y".to_owned(), Value::from(URL_SAFE_NO_PAD.encode(y)));
+    Ok(jwk)
 }
 
 /// Parses `UMAMI_PREVIOUS_KEYS` (optional) as a JSON array of public JWK objects. Unset/empty ⇒ none.
@@ -190,16 +224,12 @@ fn build_key_set(pem: &str, kid: &str, previous: Vec<Value>) -> anyhow::Result<K
 
     let secret_key =
         SecretKey::from_pkcs8_pem(pem).context("Invalid PKCS#8 P-256 private key PEM")?;
-    let jwk = secret_key.public_key().to_jwk();
+    let mut jwk = public_jwk(&secret_key)?;
+    let _ = jwk.insert("kid".to_owned(), Value::from(kid));
+    let _ = jwk.insert("alg".to_owned(), Value::from("ES256"));
+    let _ = jwk.insert("use".to_owned(), Value::from("sig"));
 
-    let mut jwk_value = serde_json::to_value(&jwk).context("Failed to encode public JWK")?;
-    if let Value::Object(map) = &mut jwk_value {
-        let _ = map.insert("kid".to_owned(), Value::from(kid));
-        let _ = map.insert("alg".to_owned(), Value::from("ES256"));
-        let _ = map.insert("use".to_owned(), Value::from("sig"));
-    }
-
-    let mut keys = vec![jwk_value];
+    let mut keys = vec![Value::Object(jwk)];
     keys.extend(
         previous
             .into_iter()
@@ -285,7 +315,7 @@ impl TokenIssuer {
     ) -> anyhow::Result<(String, i64)> {
         let key_set = self.keys.current().await?;
 
-        let iat = Utc::now().timestamp();
+        let iat = Timestamp::now().as_second();
         let exp = iat + access_ttl_secs;
 
         let claims = AccessClaims {
@@ -397,6 +427,29 @@ mod tests {
     }
 
     #[test]
+    fn jwks_republishes_the_configured_public_key_verbatim() {
+        let (pem, kid) = active_key_from_jwk(TEST_JWK).unwrap();
+        let key_set = build_key_set(&pem, &kid, Vec::new()).unwrap();
+        assert_eq!(
+            key_set.jwks.to_string(),
+            r#"{"keys":[{"alg":"ES256","crv":"P-256","kid":"test-1","kty":"EC","use":"sig","x":"lb7Cz8dAfAft8gQ9u4x7eBt6pE9dtTxREGfDZORBLZk","y":"gwm95Jds7UGl6EoeCifp8YO9w4vyiJZjSPf1J-Lp9nk"}]}"#
+        );
+    }
+
+    #[test]
+    fn active_key_rejects_a_public_half_of_another_key() {
+        let mut jwk: Value = serde_json::from_str(TEST_JWK).unwrap();
+        let other = SecretKey::from_slice(&[7u8; 32]).unwrap();
+        let other = public_jwk(&other).unwrap();
+        jwk["x"] = other["x"].clone();
+        jwk["y"] = other["y"].clone();
+        let err = active_key_from_jwk(&jwk.to_string())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("public half"), "{err}");
+    }
+
+    #[test]
     fn jwks_publishes_previous_keys_for_rollover() {
         // A retired public JWK is kept in the JWKS so its tokens still verify; the active key stays
         // first. A previous entry re-using the active kid is dropped (no duplicate).
@@ -441,7 +494,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(exp > Utc::now().timestamp());
+        assert!(exp > Timestamp::now().as_second());
 
         // Verify offline exactly the way a product service would: reconstruct the public key from
         // the JWK's x/y components (what a JWKS consumer does).

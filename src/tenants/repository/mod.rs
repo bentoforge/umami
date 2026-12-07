@@ -6,8 +6,8 @@ pub mod postgres;
 use crate::search::value_search_text;
 use crate::tenants::Tenant;
 use async_trait::async_trait;
-use chrono::Utc;
 use std::collections::BTreeMap;
+use wasabi::jiff::Timestamp;
 
 /// Persistence interface for tenants.
 #[async_trait]
@@ -54,7 +54,7 @@ pub trait TenantRepository: Send + Sync {
 
 /// A fresh tenant with the defaults every backend creates it with.
 fn new_tenant(tenant_id: &str, name: &str, slug: &str, created_by: Option<&str>) -> Tenant {
-    let now = Utc::now();
+    let now = Timestamp::now();
     Tenant {
         tenant_id: tenant_id.to_owned(),
         version: 0,

@@ -33,9 +33,9 @@ pub mod preference;
 pub mod repository;
 pub mod service;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use wasabi::client_bail;
+use wasabi::jiff::Timestamp;
 
 /// One email address a user can be reached at.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -54,10 +54,15 @@ pub struct Contact {
     #[serde(default)]
     pub verified: bool,
     /// When verification completed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_at: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::time::rfc3339_option"
+    )]
+    pub verified_at: Option<Timestamp>,
     /// RFC 3339 creation timestamp.
-    pub created: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    pub created: Timestamp,
 }
 
 /// Normalizes an email address to the single stored form, rejecting what cannot be one.

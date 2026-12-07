@@ -37,8 +37,7 @@ use crate::users::repository::UserRepository;
 use anyhow::Context;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use repository::{ApiKey, ApiKeyRepository, ApiKeyStatus, KeyRateLimit, NewApiKey};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -51,6 +50,7 @@ use warp::http::StatusCode;
 use warp::http::header::{CONTENT_TYPE, HeaderValue};
 use warp::reply::Response;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
 use wasabi::web::auth::with_user_with_any_permission;
@@ -109,7 +109,7 @@ fn verify_key_hmac(secret_hash_b64: &str, key_id: &str, presented_mac: &str) -> 
     ) else {
         return false;
     };
-    let bucket = Utc::now().timestamp().div_euclid(3600);
+    let bucket = Timestamp::now().as_second().div_euclid(3600);
     for slot in [bucket - 1, bucket, bucket + 1] {
         let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(&hmac_key) else {
             return false;
@@ -209,7 +209,8 @@ struct CreateApiKeyRequest {
     rate_limit: Option<KeyRateLimit>,
     /// Lifetime of the tokens this key mints, in seconds (default `security.accessTtlSecs`).
     access_ttl_secs: Option<u64>,
-    expires_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    expires_at: Option<Timestamp>,
 }
 
 /// Request body for creating a **personal access token** (self-service).
@@ -219,7 +220,8 @@ struct CreatePatRequest {
     name: String,
     /// Optional restriction: limit the token to this subset of the user's own `role:*` (empty = all).
     roles: Option<Vec<String>>,
-    expires_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    expires_at: Option<Timestamp>,
 }
 
 /// Create response — the **only** time the full secret is returned.
@@ -249,9 +251,12 @@ struct ApiKeyView {
     rate_limit: Option<KeyRateLimit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     access_ttl_secs: Option<u64>,
-    expires_at: Option<DateTime<Utc>>,
-    last_used_at: Option<DateTime<Utc>>,
-    created: DateTime<Utc>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    expires_at: Option<Timestamp>,
+    #[serde(default, with = "crate::time::rfc3339_option")]
+    last_used_at: Option<Timestamp>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
 }
 
 impl From<ApiKey> for ApiKeyView {
@@ -616,7 +621,7 @@ async fn exchange(
     origin: Option<String>,
     ip: Option<String>,
 ) -> anyhow::Result<ExchangeOutcome> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let config = config.current().await?;
     let limits = &config.security.rate_limits;
     // A key exchange has no token to read a preference from, and the caller states the end user's
@@ -660,7 +665,7 @@ async fn exchange(
     };
 
     if let Some(expires_at) = key.expires_at
-        && Utc::now() >= expires_at
+        && Timestamp::now() >= expires_at
     {
         bail_i18n!(StatusCode::UNAUTHORIZED, &exchange_locale, "apikey.expired");
     }
@@ -1178,7 +1183,7 @@ mod tests {
     fn hmac_accepts_the_current_bucket_and_rejects_tampering() {
         let secret = "s3cr3t-value";
         let stored = hash_refresh_secret(secret);
-        let bucket = Utc::now().timestamp().div_euclid(3600);
+        let bucket = Timestamp::now().as_second().div_euclid(3600);
 
         // Correct MAC for the current hour verifies.
         assert!(verify_key_hmac(

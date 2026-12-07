@@ -10,10 +10,10 @@ use aws_sdk_dynamodb::types::{
     AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection,
     ProjectionType,
 };
-use chrono::{SecondsFormat, Utc};
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, find_all, str};
+use wasabi::jiff::Timestamp;
 
 const TABLE_API_KEYS: &str = "api-keys";
 const FIELD_KEY_ID: &str = "keyId";
@@ -83,7 +83,7 @@ impl ApiKeyRepository for DynamoApiKeyRepository {
             access_ttl_secs: new_key.access_ttl_secs,
             expires_at: new_key.expires_at,
             last_used_at: None,
-            created: Utc::now(),
+            created: Timestamp::now(),
         };
         // Defensive: the id is the PK — `attribute_not_exists` makes an id collision fail loudly
         // instead of clobbering an existing key, for free.
@@ -165,7 +165,7 @@ impl ApiKeyRepository for DynamoApiKeyRepository {
             .expression_attribute_names("#lastUsedAt", FIELD_LAST_USED_AT)
             .expression_attribute_values(
                 ":now",
-                AttributeValue::S(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
+                AttributeValue::S(crate::time::millis(Timestamp::now())),
             )
             .send()
             .await

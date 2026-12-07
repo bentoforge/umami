@@ -6,10 +6,10 @@ use super::{
 use anyhow::Context;
 use async_trait::async_trait;
 use aws_sdk_dynamodb::types::{BillingMode, ReturnValue};
-use chrono::{Duration, Utc};
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, str};
+use wasabi::jiff::Timestamp;
 
 /// Table holding pending challenges, keyed by the secret's hash and self-expiring via TTL.
 const TABLE_CHALLENGES: &str = "auth-challenges";
@@ -54,7 +54,7 @@ impl ChallengeRepository for DynamoChallengeRepository {
         ttl_secs: i64,
     ) -> anyhow::Result<String> {
         let secret = generate_secret();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let challenge = Challenge {
             secret_hash: hash_secret(&secret),
             subject_id: subject_id.to_owned(),
@@ -62,7 +62,7 @@ impl ChallengeRepository for DynamoChallengeRepository {
             purpose,
             address: address.to_owned(),
             created: now,
-            ttl: (now + Duration::seconds(ttl_secs)).timestamp(),
+            ttl: (now + crate::time::seconds(ttl_secs)).as_second(),
         };
         let _ = self
             .client
@@ -93,7 +93,7 @@ impl ChallengeRepository for DynamoChallengeRepository {
         //   * the purpose must match, or a confirmation link would work as a password reset.
         // The row is already gone either way, which is fine: a secret offered to the wrong endpoint
         // is spent, and a legitimate holder still has the other link.
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         Ok(challenge.and_then(|challenge| {
             if redeemable(challenge.purpose, purpose, challenge.ttl, now) {
                 Some(Proven {

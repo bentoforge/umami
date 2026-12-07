@@ -18,7 +18,6 @@ use crate::users::repository::UserRepository;
 use anyhow::{Context, anyhow};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -31,6 +30,7 @@ use warp::http::StatusCode;
 use warp::http::header::SET_COOKIE;
 use warp::reply::Response;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
 use wasabi::web::auth::with_user_with_any_permission;
@@ -397,7 +397,7 @@ async fn handle_login_finish(
         );
         if let Decision::Block { retry_after } = context
             .rate_limiter
-            .check("perIp:login", &per_ip, ip, Utc::now())
+            .check("perIp:login", &per_ip, ip, Timestamp::now())
             .await
         {
             return Ok(too_many_requests(retry_after));

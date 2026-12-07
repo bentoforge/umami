@@ -39,13 +39,13 @@ use crate::contacts::repository::ContactRepository;
 use crate::notify::{Notifier, OutboundMail};
 use crate::users::User;
 use crate::users::repository::UserRepository;
-use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
 use warp::{Filter, Reply};
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 use wasabi::web::warp::{
     client_ip, into_rejection, into_response, with_body_as_json, with_cloneable,
@@ -170,7 +170,7 @@ async fn forgot_password(
     );
     if let Decision::Block { retry_after } = deps
         .rate_limiter
-        .check(POLICY_PER_IP_RECOVER, &per_ip, ip, Utc::now())
+        .check(POLICY_PER_IP_RECOVER, &per_ip, ip, Timestamp::now())
         .await
     {
         return Ok(Some(retry_after));
@@ -222,7 +222,12 @@ async fn forgot_password(
     );
     if let Decision::Block { .. } = deps
         .rate_limiter
-        .check(POLICY_MAIL_SEND, &mail_policy, &user.user_id, Utc::now())
+        .check(
+            POLICY_MAIL_SEND,
+            &mail_policy,
+            &user.user_id,
+            Timestamp::now(),
+        )
         .await
     {
         record_best_effort(
@@ -392,7 +397,7 @@ async fn reset_password(
     user.password_hash = Some(crate::auth::password::hash(&request.new_password)?);
     // The user chose this password, so it is a *change*, not an admin reset waiting to be changed —
     // stamping `last_password_reset` here would flag the account as holding a generated password.
-    user.last_password_change = Some(Utc::now());
+    user.last_password_change = Some(Timestamp::now());
     // Whoever could still be in the account loses access at their next refresh. A recovery is often
     // a recovery *from* something, so bumping the revocation counter is the point, not a side effect.
     user.token_version = user.token_version.saturating_add(1);
@@ -460,7 +465,7 @@ mod tests {
     }
 
     fn user(id: &str, locked: bool, preferred: Option<&str>) -> User {
-        let now = Utc::now();
+        let now = Timestamp::now();
         User {
             user_id: id.to_owned(),
             tenant_id: "tenant-1".to_owned(),
@@ -499,7 +504,7 @@ mod tests {
             label: None,
             verified,
             verified_at: None,
-            created: Utc::now(),
+            created: Timestamp::now(),
         }
     }
 

@@ -12,10 +12,10 @@ use super::{ConfigRepository, bump, cache_ttl_from_env, log_cache_ttl, parse_or_
 use crate::config::Config;
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::Utc;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::{Column, ColumnType, Database, Table};
 use wasabi::record;
 
@@ -84,7 +84,7 @@ impl PostgresConfigRepository {
                     COLUMN_KEY => CONFIG_KEY,
                     COLUMN_CONTENT => default,
                     COLUMN_REVISION => 0_i64,
-                    COLUMN_UPDATED => Utc::now(),
+                    COLUMN_UPDATED => Timestamp::now(),
                 },
             )
             .await

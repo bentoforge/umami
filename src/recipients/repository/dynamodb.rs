@@ -21,11 +21,11 @@ use aws_sdk_dynamodb::types::{
     AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection,
     ProjectionType,
 };
-use chrono::{SecondsFormat, Utc};
 use warp::http::StatusCode;
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, find_all, str};
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 
 /// The only table: external recipients, keyed by id.
@@ -102,7 +102,7 @@ impl DynamoRecipientRepository {
 
     /// Sets or clears the confirmation flag on one row.
     async fn set_confirmed(&self, recipient_id: &str, confirmed: bool) -> anyhow::Result<bool> {
-        let now = str(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true));
+        let now = str(crate::time::millis(Timestamp::now()));
         let update = if confirmed {
             "SET #c = :c, #ca = :now, #lu = :now"
         } else {

@@ -10,9 +10,9 @@ use crate::recipients::ExternalRecipient;
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{SecondsFormat, Utc};
 use std::sync::LazyLock;
 use warp::http::StatusCode;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::sea_query::Order;
 use wasabi::postgres::{Column, ColumnType, Database, Index, Table, fetch};
 use wasabi::{record, status_bail};
@@ -50,7 +50,7 @@ impl PostgresRecipientRepository {
 
     /// Sets or clears the confirmation flag on one row; `false` when there is no such row.
     async fn set_confirmed(&self, recipient_id: &str, confirmed: bool) -> anyhow::Result<bool> {
-        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        let now = crate::time::millis(Timestamp::now());
         let client = self.database.client().await?;
         let sql = if confirmed {
             "UPDATE tenant_recipients
@@ -198,7 +198,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn recipient(id: &str, tenant_id: &str, address: &str) -> ExternalRecipient {
-        let now = Utc::now();
+        let now = Timestamp::now();
         ExternalRecipient {
             recipient_id: id.to_owned(),
             tenant_id: tenant_id.to_owned(),

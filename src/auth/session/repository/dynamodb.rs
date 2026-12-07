@@ -8,10 +8,10 @@ use aws_sdk_dynamodb::types::{
     AttributeValue, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection,
     ProjectionType,
 };
-use chrono::{Duration, SecondsFormat, Utc};
 use wasabi::aws::dynamodb::client::DynamoClient;
 use wasabi::aws::dynamodb::schema::{str_attribute, with_hash_index};
 use wasabi::aws::dynamodb::{deserialize_entity, find_all, generate_id, str};
+use wasabi::jiff::Timestamp;
 
 // ── Table + field names ─────────────────────────────────────────────────────────
 
@@ -93,8 +93,8 @@ impl SessionRepository for DynamoSessionRepository {
         err(level = "debug", Display)
     )]
     async fn create_session(&self, new_session: NewSession) -> anyhow::Result<Session> {
-        let now = Utc::now();
-        let expires_at = now + Duration::seconds(new_session.ttl_secs);
+        let now = Timestamp::now();
+        let expires_at = now + crate::time::seconds(new_session.ttl_secs);
 
         let session = Session {
             session_id: generate_id(),
@@ -111,7 +111,7 @@ impl SessionRepository for DynamoSessionRepository {
             created: now,
             last_seen: now,
             expires_at,
-            ttl: expires_at.timestamp(),
+            ttl: expires_at.as_second(),
         };
 
         // Defensive: the id is the PK — `attribute_not_exists` makes an id collision fail loudly
@@ -169,9 +169,9 @@ impl SessionRepository for DynamoSessionRepository {
         new_refresh_hash: String,
         ttl_secs: i64,
     ) -> anyhow::Result<()> {
-        let now = Utc::now();
-        let expires_at = now + Duration::seconds(ttl_secs);
-        let grace_until = now + Duration::seconds(REFRESH_GRACE_SECS);
+        let now = Timestamp::now();
+        let expires_at = now + crate::time::seconds(ttl_secs);
+        let grace_until = now + crate::time::seconds(REFRESH_GRACE_SECS);
 
         let _ = self
             .client
@@ -196,21 +196,12 @@ impl SessionRepository for DynamoSessionRepository {
             .expression_attribute_names("#expiresAt", "expiresAt")
             .expression_attribute_names("#ttl", "ttl")
             .expression_attribute_values(":refreshHash", str(new_refresh_hash))
-            .expression_attribute_values(
-                ":graceUntil",
-                str(grace_until.to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
-            .expression_attribute_values(
-                ":lastSeen",
-                str(now.to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
-            .expression_attribute_values(
-                ":expiresAt",
-                str(expires_at.to_rfc3339_opts(SecondsFormat::Millis, true)),
-            )
+            .expression_attribute_values(":graceUntil", str(crate::time::millis(grace_until)))
+            .expression_attribute_values(":lastSeen", str(crate::time::millis(now)))
+            .expression_attribute_values(":expiresAt", str(crate::time::millis(expires_at)))
             .expression_attribute_values(
                 ":ttl",
-                AttributeValue::N(expires_at.timestamp().to_string()),
+                AttributeValue::N(expires_at.as_second().to_string()),
             )
             .send()
             .await

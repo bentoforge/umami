@@ -32,7 +32,6 @@ use crate::tenants::Tenant;
 use crate::tenants::repository::TenantRepository;
 use crate::users::repository::UserRepository;
 use anyhow::Context;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +41,7 @@ use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
 use warp::{Filter, Reply};
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::status_bail;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
@@ -647,7 +647,7 @@ async fn create_recipient(
     }
 
     let secret = generate_secret();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let recipient = ExternalRecipient {
         recipient_id: generate_id(),
         tenant_id: tenant_id.clone(),
@@ -730,7 +730,7 @@ async fn patch_recipient(
     if changes.is_empty() {
         return Ok(RecipientView::from(&recipient));
     }
-    recipient.last_updated = Utc::now();
+    recipient.last_updated = Timestamp::now();
     deps.recipients.put_recipient(recipient.clone()).await?;
 
     audit_recipient(
@@ -855,7 +855,7 @@ async fn send_confirmation(
     );
     if let Decision::Block { retry_after } = deps
         .rate_limiter
-        .check(POLICY_MAIL_SEND, &policy, admin_id, Utc::now())
+        .check(POLICY_MAIL_SEND, &policy, admin_id, Timestamp::now())
         .await
     {
         audit_recipient(
@@ -1058,7 +1058,7 @@ async fn manage_choices(
     let config = deps.config.current().await?;
     let tenant = tenant(&deps, &recipient.tenant_id).await?;
     recipient.choices = check_choices(&config, &subjects_of(&deps, &tenant), &request.choices)?;
-    recipient.last_updated = Utc::now();
+    recipient.last_updated = Timestamp::now();
     deps.recipients.put_recipient(recipient.clone()).await?;
 
     audit_recipient(
@@ -1224,7 +1224,7 @@ mod tests {
     }
 
     fn a_tenant(features: &[&str]) -> Tenant {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Tenant {
             tenant_id: "tenant-1".to_owned(),
             version: 1,
@@ -1251,7 +1251,7 @@ mod tests {
     }
 
     fn a_recipient(secrets: &SecretBox, secret: &str, confirmed: bool) -> ExternalRecipient {
-        let now = Utc::now();
+        let now = Timestamp::now();
         ExternalRecipient {
             recipient_id: "recipient-1".to_owned(),
             tenant_id: "tenant-1".to_owned(),

@@ -20,7 +20,6 @@ use crate::tenants::Tenant;
 use crate::tenants::repository::TenantRepository;
 use crate::users::repository::UserRepository;
 use crate::users::{DisplayNames, Salutation, User, normalize_name};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -28,6 +27,7 @@ use std::sync::Arc;
 use warp::Filter;
 use warp::filters::BoxedFilter;
 use warp::http::StatusCode;
+use wasabi::jiff::Timestamp;
 use wasabi::web::auth::authenticator::Authenticator;
 use wasabi::web::auth::user::User as AuthUser;
 use wasabi::web::auth::{with_user, with_user_with_any_permission};
@@ -413,7 +413,7 @@ async fn change_password(
     user.password_hash = Some(password::hash(&request.new_password)?);
     user.token_version = user.token_version.saturating_add(1);
     // The user chose this password themselves — clears the "generated password" flag.
-    user.last_password_change = Some(chrono::Utc::now());
+    user.last_password_change = Some(Timestamp::now());
     let _ = users.put_user(user.clone()).await?;
 
     record_best_effort(
@@ -442,9 +442,12 @@ struct SessionView {
     user_agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ip: Option<String>,
-    created: DateTime<Utc>,
-    last_seen: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    #[serde(with = "crate::time::rfc3339")]
+    created: Timestamp,
+    #[serde(with = "crate::time::rfc3339")]
+    last_seen: Timestamp,
+    #[serde(with = "crate::time::rfc3339")]
+    expires_at: Timestamp,
     /// Whether this is the session making the request (matched via the refresh cookie).
     current: bool,
 }

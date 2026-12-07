@@ -11,10 +11,10 @@ use crate::audit::{AuditEntry, NewAuditEntry};
 use crate::storage::postgres::{COLUMN_DATA, ensure_table, from_row, to_data};
 use anyhow::Context;
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, SecondsFormat, SubsecRound, Utc};
 use std::env;
 use std::sync::LazyLock;
 use wasabi::aws::dynamodb::generate_id;
+use wasabi::jiff::Timestamp;
 use wasabi::postgres::tokio_postgres::types::ToSql;
 use wasabi::postgres::{self, Column, ColumnType, Database, Index, Table};
 use wasabi::record;
@@ -106,11 +106,11 @@ impl PostgresAuditRepository {
         let page_size = usize::try_from(limit.max(1)).context("Invalid audit page size")?;
         let fetch_size = i64::from(limit.max(1)) + 1;
         let after = cursor
-            .map(|cursor| -> anyhow::Result<(DateTime<Utc>, String)> {
+            .map(|cursor| -> anyhow::Result<(Timestamp, String)> {
                 let (timestamp, id) = decode_cursor(cursor)?;
-                let timestamp = DateTime::parse_from_rfc3339(&timestamp)
-                    .context("Invalid audit cursor")?
-                    .with_timezone(&Utc);
+                let timestamp = timestamp
+                    .parse::<Timestamp>()
+                    .context("Invalid audit cursor")?;
                 Ok((timestamp, id))
             })
             .transpose()?;
@@ -158,17 +158,17 @@ impl PostgresAuditRepository {
 impl AuditRepository for PostgresAuditRepository {
     #[tracing::instrument(level = "debug", skip(self), err(level = "debug", Display))]
     async fn record(&self, entry: NewAuditEntry) -> anyhow::Result<()> {
-        let now = Utc::now().trunc_subsecs(3);
-        let expires_at = (now + Duration::days(self.retention_days)).trunc_subsecs(0);
+        let now = crate::time::trunc_millis(Timestamp::now());
+        let expires_at = crate::time::trunc_secs(now + crate::time::days(self.retention_days));
         let audit = AuditEntry {
             id: String::new(),
-            timestamp: now.to_rfc3339_opts(SecondsFormat::Millis, true),
+            timestamp: crate::time::millis(now),
             tenant: entry.tenant,
             user: entry.user,
             severity: entry.severity,
             message: entry.message,
             ip: entry.ip,
-            ttl: expires_at.timestamp(),
+            ttl: expires_at.as_second(),
         };
 
         let client = self.database.client().await?;
@@ -238,21 +238,21 @@ mod tests {
     }
 
     /// Plants an entry with a chosen time and id, to pin down ordering and expiry.
-    async fn plant(database: &Database, id: &str, user: &str, at: DateTime<Utc>, expired: bool) {
+    async fn plant(database: &Database, id: &str, user: &str, at: Timestamp, expired: bool) {
         let expires_at = if expired {
-            Utc::now() - Duration::seconds(1)
+            Timestamp::now() - crate::time::seconds(1)
         } else {
-            Utc::now() + Duration::days(1)
+            Timestamp::now() + crate::time::days(1)
         };
         let audit = AuditEntry {
             id: id.to_owned(),
-            timestamp: at.to_rfc3339_opts(SecondsFormat::Millis, true),
+            timestamp: crate::time::millis(at),
             tenant: None,
             user: Some(user.to_owned()),
             severity: AuditSeverity::Good,
             message: id.to_owned(),
             ip: None,
-            ttl: expires_at.timestamp(),
+            ttl: expires_at.as_second(),
         };
         let client = database.client().await.unwrap();
         let _ = AUDIT
@@ -346,11 +346,11 @@ mod tests {
             .await
             .unwrap();
 
-        let at = Utc::now().trunc_subsecs(3);
+        let at = crate::time::trunc_millis(Timestamp::now());
         for id in ["a", "b", "c", "d"] {
             plant(&database, id, "u1", at, false).await;
         }
-        plant(&database, "old", "u1", at - Duration::seconds(10), true).await;
+        plant(&database, "old", "u1", at - crate::time::seconds(10), true).await;
 
         let (first, cursor) = repository.list_by_user("u1", 3, None).await.unwrap();
         let (second, last) = repository
